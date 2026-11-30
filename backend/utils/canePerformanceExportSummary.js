@@ -137,11 +137,9 @@ function buildProcurement(data) {
   const kpis = data?.kpis || {};
   const gate = data?.gateYard || [];
   const center = (data?.procurementFlow || []).filter((row) => num(row.isCenter) === 1);
-  const mill = data?.gateMill || [];
 
   const gateModes = [...orderModes(gate.map((row) => row.mode)), 'Total'];
   const centerModes = [...orderModes(center.map((row) => row.mode)), 'Total'];
-  const millModes = [...orderModes(mill.map((row) => row.mode)), 'Total'];
 
   const gateMap = new Map([...byMode(gate), ['Total', {
     vehicles: sumOf(gate, 'vehicles'),
@@ -153,10 +151,7 @@ function buildProcurement(data) {
     trips: sumOf(center, 'trips'),
     cane: sumOf(center, 'cane'),
     avgCenterWait: weightedAvg(center, 'avgCenterWait', 'trips'),
-  }]]);
-  const millMap = new Map([...byMode(mill), ['Total', {
-    avgDongaHrs: weightedAvg(mill, 'avgDongaHrs', 'vehicles'),
-    devOver05H: sumOf(mill, 'devOver05H'),
+    farmerVehicleHold: weightedAvg(center, 'farmerVehicleHold', 'trips'),
   }]]);
   const from = (map, key) => (mode) => cellNum(map.get(mode)?.[key]);
 
@@ -166,26 +161,26 @@ function buildProcurement(data) {
       { label: `Avg Transit Time ${HRS}`, value: kpis.truckTransit },
       { label: `Truck Holding ${HRS}`, value: kpis.truckHolding },
       { label: `Waiting Time ${HRS}`, value: kpis.yardWaiting },
-      { label: `Cane Holding Time ${HRS}`, value: kpis.caneHolding },
+      { label: `Cane-weighted Holding Time ${HRS}`, value: kpis.caneHolding },
       { label: `Time at Donga ${HRS}`, value: kpis.waCane },
     ]),
     modeTable('Gate Vehicles', gateModes, [
       [`Vehicles ${NOS}`, from(gateMap, 'vehicles')],
       [`Cane ${QTLS}`, from(gateMap, 'cane')],
-      [`Time ${HRS}`, from(gateMap, 'avgYardHrs')],
+      [`Farmer Vehicle Holding Time ${HRS}`, from(gateMap, 'avgYardHrs')],
     ]),
     modeTable('Center Vehicles', centerModes, [
       [`Vehicles ${NOS}`, from(centerMap, 'trips')],
       [`Cane ${QTLS}`, from(centerMap, 'cane')],
-      [`Time ${HRS}`, from(centerMap, 'avgCenterWait')],
+      [`Farmer Vehicle Holding Time ${HRS}`, from(centerMap, 'farmerVehicleHold')],
     ]),
     modeTable('Yard', gateModes, [
       [`Avg Time ${HRS}`, from(gateMap, 'avgYardHrs')],
       [`Dev. >8 Hrs ${NOS}`, from(gateMap, 'devOver8H')],
     ]),
-    modeTable('Mill Premise', millModes, [
-      [`Avg Time ${HRS}`, from(millMap, 'avgDongaHrs')],
-      [`Dev. >0.5 Hrs ${NOS}`, from(millMap, 'devOver05H')],
+    section('Time at Donga', ['Group', `Time ${HRS}`], [
+      { Group: 'Gate vehicles', [`Time ${HRS}`]: cellNum(data?.gateDongaHrs) },
+      { Group: 'Center trucks', [`Time ${HRS}`]: cellNum(kpis.waCane) },
     ]),
     modeTable('Center Holding', centerModes, [
       [`Holding Time ${HRS}`, from(centerMap, 'avgCenterWait')],

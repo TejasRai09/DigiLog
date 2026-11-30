@@ -159,7 +159,7 @@ sheets.push({
     ['Total Trips', 'KPI', 'CHALLAN', 'Challan No.', 'DISTINCTCOUNT(Challan No.)', 'challan_no', 'COUNT(DISTINCT challan_no) where center is not blank', 'Match', 'Same count. The date column also matches. See the date row.'],
     ['Avg Transit Time (Hrs)', 'KPI', 'TravelHrCntYard', 'Truck Transit Time', 'AVERAGE of DATEDIFF(Challan Issue Time, Truck @ Yard (Kaccha Token), MINUTE) / 60', 'truck_transit_time', 'AVERAGE of TravelHrCntYard / 60', 'Match', 'Same formula. On 300,452 rows, TravelHrCntYard equals that timestamp gap within 1 minute on 99.7%.'],
     ['Truck Holding Time (H)', 'KPI', 'WaitingTimeCnt', 'TruckHoldingTime(Center)', 'AVERAGE of (MAX per challan of DATEDIFF(Gross Weighment @ Centre, Challan Issue Time, MINUTE) / 60)', 'truck_holding_time_center', 'AVERAGE of truck_holding_time_center. That column is the max of WaitingTimeCnt inside the challan, divided by 60.', 'Match', 'WaitingTimeCnt equals gross-weighment to challan-issue on 100% of rows (within 1 minute). The app column equals the challan max of that value on 87.6% of rows. It is not center holding.'],
-    ['Waiting Time (Hrs)', 'KPI', 'WaitingTimeYard', 'Yard Waiting Time', 'AVERAGE of DATEDIFF(Truck @ Yard (Kaccha Token), Gate Weighment Time, MINUTE) / 60', 'yard_waiting_time', 'AVERAGE of WaitingTimeYard / 60', 'Match', 'Same formula. WaitingTimeYard equals that gap within 1 minute on 99.7% of 300,429 rows.'],
+    ['Waiting Time (Hrs)', 'KPI', 'WaitingTimeYard', 'Yard Waiting Time', 'AVERAGE of DATEDIFF(Truck @ Yard (Kaccha Token), Gate Weighment Time, MINUTE) / 60', 'yard_waiting_time and g_ctc clocks', 'Sum of center WaitingTimeYard / 60 and gate (Grossdatetime − Tokendatetime) / 60, divided by the number of those rows. A gate row with either clock blank is left out.', 'Partial', 'Power BI averages center rows only. The app adds every gate vehicle. WaitingTimeYard equals the center gap within 1 minute on 99.7% of 300,429 rows.'],
     ['Cane Holding Time (Hrs)', 'KPI', 'M_TokenDate_Time and TT_GRODATETIME', 'WA Cane Holding Time', 'SUMX( DATEDIFF(Vehicle Arrival @ Center, Gate Weighment Time, MINUTE) / 60 * Cane Qty ) / SUM(Cane Qty)', 'cane_holding_time', 'Same weighted average of the stored cane holding hours', 'Match', 'The stored cane holding equals arrival to gate weighment within 1 minute on 90.7% of rows. It is not WaitingTimeCnt. WaitingTimeCnt is gross weighment to challan issue, which is truck holding.'],
     ['Time at Donga (Hrs)', 'KPI', 'WaitingTimeDonga', 'Unloading Time', 'AVERAGE of DATEDIFF(Gate Weighment Time, Tare Weighment @ Mill, MINUTE) / 60', 'unloading_time on cnt_performance', 'AVERAGE of WaitingTimeDonga / 60', 'Match', 'Same formula. WaitingTimeDonga equals that gap within 1 minute on 100% of 300,329 rows.'],
     ['Center table — Vehicles', 'Table', 'Purchy No.', 'Purchy No.', 'COUNT of Purchy No. by Transport Mode', 'purchy_no', 'COUNT(purchy_no) by transport_mode', 'Match', 'Same count.'],
@@ -458,7 +458,7 @@ const Y = {
   yardWait: 'Yard Waiting (Hrs) = WaitingTimeYard (Min) ÷ 60',
   cntDonga: 'Time at Donga (Hrs) = WaitingTimeDonga (Min) ÷ 60',
   truck: 'Truck Holding (Hrs) = WaitingTimeCnt (Min) ÷ 60',
-  truckKpi: 'Truck Holding for KPI (Hrs) = WaitingTimeCnt (Min) ÷ 60',
+  truckKpi: 'Truck Holding for KPI (Hrs) = the largest WaitingTimeCnt (Min) on the same CHALLAN and the same CH_DEP_DATE, divided by 60',
   cane: 'Cane Holding (Hrs) = (WaitingTimeCnt (Min) + TravelHrCntYard (Min) + WaitingTimeYard (Min) + WaitingTimeDonga (Min)) ÷ 60. Blank when all four minute columns are blank.',
 };
 
@@ -479,8 +479,8 @@ const EXPORT_APP = {
     'Total Trips': cell(C, 'CHALLAN', 'Count of distinct CHALLAN, where C.Name is not blank'),
     'Avg Transit Time (Hrs)': cell(C, 'Truck Transit (Hrs)', 'Average of Truck Transit (Hrs)', Y.transit),
     'Truck Holding Time (H)': cell(C, 'Truck Holding for KPI (Hrs)', 'Average of Truck Holding for KPI (Hrs)', Y.truckKpi),
-    'Waiting Time (Hrs)': cell(C, 'Yard Waiting (Hrs)', 'Average of Yard Waiting (Hrs)', Y.yardWait),
-    'Cane Holding Time (Hrs)': cell(C, 'Cane Holding (Hrs)', 'Sum of (Cane Holding (Hrs) × Purchased Quantity (Qtl.)) ÷ Sum of Purchased Quantity (Qtl.), only on rows where Cane Holding (Hrs) is not blank', Y.cane),
+    'Waiting Time (Hrs)': cell(C, 'Yard Waiting (Hrs), Tokendatetime, Grossdatetime', 'Sum of center Yard Waiting (Hrs) and gate hours from Tokendatetime to Grossdatetime, divided by the number of those rows. Blank clocks and negative gaps are left out.', Y.yardWait),
+    'Cane Holding Time (Hrs)': cell(C, 'Cane Holding (Hrs), Tokendatetime, Grossdatetime', 'Center: (TT_GRODATETIME − M_TokenDate_Time) / 60 × cane qty. Gate: (Grossdatetime − Tokendatetime) / 60 × Purchase_QTL. KPI = combined weighted average. Blank clocks and negative gaps are left out.', Y.cane),
     'Time at Donga (Hrs)': cell(C, 'Time at Donga (Hrs)', 'Average of Time at Donga (Hrs)', Y.cntDonga),
     'Center table — Vehicles': cell(C, 'Purchy No.', 'Count of Purchy No. by Mode Name of Transport'),
     'Center table — Cane (Q)': cell(C, 'Purchased Quantity (Qtl.)', 'Sum of Purchased Quantity (Qtl.) by Mode Name of Transport'),
