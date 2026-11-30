@@ -54,7 +54,7 @@ const SECTION_INFO = {
   "Trips (C to G)": "Distinct challan / trip count from centre to gate in the selected date range.",
   "Avg Parchi Overrun (Qtls)": "Average overrun vs standard mode capacity at centres (avg cane qty − standard).",
   "Total Vehicles": "Total gate vehicles across all transport modes (count of purchyno in g_ctc).",
-  "Avg Yard Holding (Hrs)": "Average of mode-wise yard holding times (yard_holding_time) at gate.",
+  "Avg Yard Holding (Hrs)": "Average of Tokendatetime to Grossdatetime (hours) at gate, by mode.",
   "Max Yard Holding (Hrs)": "Highest yard holding time (Hrs) observed across modes in the selected range.",
   "Vehicles Exceeding (>8 Hrs)": "Count of vehicles whose yard holding time exceeded the 8-hour standard.",
   "Vehicles Handled": "Total vehicles / parchies handled at centres in the selected date range.",
@@ -84,8 +84,8 @@ const SECTION_INFO = {
   "Avg Waiting Time (Hrs)": "Average yard waiting time (Hrs) across gate vehicles.",
   "Yard Dev. (>8H)": "Count of vehicles whose yard holding exceeded 8 hours.",
   "Mill Dev. (>0.5H)": "Count of vehicles whose mill/donga wait exceeded 0.5 hours.",
-  "Waiting Time (Hrs)": "Average yard waiting time for vehicles before weighment.",
-  "Cane Holding Time (Hrs)": "Combined cane holding time through yard and mill stages.",
+  "Waiting Time (Hrs)": "Average waiting time (Hrs) of center vehicles and gate vehicles. Center uses kaccha token to gate weighment. Gate uses token to gross weighment.",
+  "Cane-weighted Holding Time (Hrs)": "Cane-weighted avg of farmers vehicles + center trucks holding time. Negative / reversed clock rows are excluded.",
   "Time at Donga (Hrs)": "Average time vehicles spend at the donga / feeder table.",
   "Truck Holding Time (H)": "Average truck holding time at centres (Hrs).",
 };
@@ -1361,7 +1361,7 @@ function overrunMap(list) {
 
 const NUM_KEYS = new Set([
   "purchy","caneQty","qty","totalChallan","yardWaiting","waCane","truckTransit","truckHolding","caneHolding",
-  "totalCanePurchased","noOfPurchy","avgPurchySize","avgOverrun","isCenter","trips","cane","avgCenterWait",
+  "totalCanePurchased","noOfPurchy","avgPurchySize","avgOverrun","isCenter","trips","cane","avgCenterWait","farmerVehicleHold",
   "avgTravelToYard","avgYardWait","minYardWait","maxYardWait","avgDongaWait","devGateYard","devCenterYard",
   "devMill","vehicles","avgYardHrs","devOver8H","avgDongaHrs","devOver05H","holdingHrs","transitHrs",
   "challanQty","h","v","caneQty","holding","truckH","holdingHrs","exceedCount"
@@ -1927,14 +1927,17 @@ export default function CanePerformanceDashboard(){
 
     return {
       gateVehicles: mapTbl(gateYard, 'avgYardWait'),
-      centerVehicles: mapTbl(center, 'avgCenterWait'),
+      centerVehicles: mapTbl(center, 'farmerVehicleHold'),
       centerTrips: n(liveData?.kpis?.totalChallan) || center.reduce((a,b) => a + n(b.challans ?? b.trips), 0),
       avgCenterWait: n(liveData?.kpis?.avgCenterWait) || wAvg(center, 'avgCenterWait'),
       centerHolding: mapTbl(center, 'avgCenterWait'),
       yardGate: mapTbl(gateYard, 'avgYardWait', 'devGateYard'),
       yardCenter: mapTbl(center, 'avgYardWait', 'devCenterYard'),
       mill: mapTbl(gateMill, 'avgDongaWait', 'devMill'),
+      gateDongaHrs: n(liveData?.gateDongaHrs),
       avgYardWait: n(liveData?.kpis?.yardWaiting) || wAvg(gateYard, 'avgYardWait'),
+      avgCenterYardWait: wAvg(center, 'avgYardWait'),
+      centerYardVehicles: sumTrips(center),
       avgDongaWait: n(liveData?.kpis?.waCane) || wAvg(gateMill, 'avgDongaWait'),
       truckHolding: n(liveData?.kpis?.truckHolding),
       avgCenterWaitKpi: n(liveData?.kpis?.avgCenterWait) || wAvg(center, 'avgCenterWait'),
@@ -1966,7 +1969,7 @@ export default function CanePerformanceDashboard(){
 
   return(
     <div className={`min-h-screen ${bg} transition-colors duration-200`}>
-      <div className="mb-2 flex shrink-0 flex-col gap-2 p-2 sm:p-3">
+      <div className={`flex shrink-0 flex-col gap-2 p-2 sm:p-3 ${tab === "procurement" ? "mb-0 pb-1" : "mb-2"}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <BiDashboardHeader
             title="Cane Operations"
@@ -2241,7 +2244,7 @@ export default function CanePerformanceDashboard(){
         </BiFilterBarLayout>
       </div>
 
-      <main className="relative min-h-[60vh] w-full px-2 py-3 sm:px-3">
+      <main className={`relative w-full px-2 sm:px-3 ${tab === "procurement" ? "min-h-0 py-1" : "min-h-[60vh] py-3"}`}>
         {loading && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-white/60 dark:bg-slate-950/60 backdrop-blur-sm rounded-2xl">
             <div className="flex flex-col items-center gap-3">
@@ -2255,7 +2258,6 @@ export default function CanePerformanceDashboard(){
           const gateRows = proc?.gateVehicles || [];
           const centerVehRows = proc?.centerVehicles || [];
           const yardRows = proc?.yardGate || [];
-          const millRows = proc?.mill || [];
 
           const curTrips = actualProcurementCards.totalChallan;
           const priorTrips = prior?.kpis?.totalChallan;
@@ -2265,39 +2267,72 @@ export default function CanePerformanceDashboard(){
           const priorTruckHolding = prior?.kpis?.truckHolding;
           const curYardWait = actualProcurementCards.yardWaiting ?? proc?.avgYardWait;
           const priorYardWait = prior?.kpis?.yardWaiting;
+          const curCenterYardWait = proc?.avgCenterYardWait;
+          const curCenterYardVehicles = proc?.centerYardVehicles;
+          const priorCenter = (prior?.procurementFlow || []).filter((x) => n(x.isCenter) === 1);
+          const priorCenterYardWait = (() => {
+            const trips = priorCenter.reduce((a, b) => a + n(b.trips), 0);
+            if (!trips) return null;
+            return priorCenter.reduce((a, b) => a + n(b.avgYardWait) * n(b.trips), 0) / trips;
+          })();
           const curCaneHolding = actualProcurementCards.caneHolding ?? proc?.caneHolding;
           const priorCaneHolding = prior?.kpis?.caneHolding;
           const curDongaWait = actualProcurementCards.waCane ?? proc?.avgDongaWait;
-          const priorDongaWait = prior?.kpis?.waCane;
+          const curGateDonga = proc?.gateDongaHrs;
+          const priorGateDonga = (() => {
+            const mill = prior?.gateMill || [];
+            const trips = mill.reduce((a, b) => a + n(b.vehicles), 0);
+            if (!trips) return null;
+            return mill.reduce((a, b) => a + n(b.avgDongaHrs) * n(b.vehicles), 0) / trips;
+          })();
+          const priorCenterDonga = prior?.kpis?.waCane ?? (() => {
+            const trips = priorCenter.reduce((a, b) => a + n(b.trips), 0);
+            if (!trips) return null;
+            return priorCenter.reduce((a, b) => a + n(b.avgDongaWait) * n(b.trips), 0) / trips;
+          })();
 
           const tripsDelta = pctChange(curTrips, priorTrips);
           const transitDelta = pctChange(curTransit, priorTransit);
           const truckHoldDelta = pctChange(curTruckHolding, priorTruckHolding);
           const yardWaitDelta = pctChange(curYardWait, priorYardWait);
+          const centerYardWaitDelta = pctChange(curCenterYardWait, priorCenterYardWait);
           const caneHoldDelta = pctChange(curCaneHolding, priorCaneHolding);
-          const dongaWaitDelta = pctChange(curDongaWait, priorDongaWait);
+          const gateDongaDelta = pctChange(curGateDonga, priorGateDonga);
+          const centerDongaDelta = pctChange(curDongaWait, priorCenterDonga);
 
           return (
-          <div className="w-full h-[calc(100vh-8.5rem)] min-h-[600px]">
+          <div className="w-full h-[calc(100vh-7rem)] min-h-[520px]">
               <ProcurementCutToCrushScene
                 key="procurement-cut-to-crush"
                 gateRows={gateRows}
                 centerVehRows={centerVehRows}
                 totalTrips={curTrips}
                 tripsDelta={tripsDelta}
+                priorTrips={priorTrips}
                 transitDelta={transitDelta}
+                priorTransit={priorTransit}
                 centerTrips={curTrips ?? proc?.centerTrips}
                 avgCenterWait={curTransit ?? proc?.avgCenterWait}
                 truckHolding={curTruckHolding}
                 truckHoldDelta={truckHoldDelta}
+                priorTruckHolding={priorTruckHolding}
                 yardRows={yardRows}
                 avgYardWait={curYardWait}
                 yardWaitDelta={yardWaitDelta}
+                priorYardWait={priorYardWait}
+                avgCenterYardWait={curCenterYardWait}
+                centerYardWaitDelta={centerYardWaitDelta}
+                priorCenterYardWait={priorCenterYardWait}
+                centerYardVehicles={curCenterYardVehicles}
                 caneHolding={curCaneHolding}
                 caneHoldDelta={caneHoldDelta}
+                priorCaneHolding={priorCaneHolding}
                 avgDongaWait={curDongaWait}
-                dongaWaitDelta={dongaWaitDelta}
-                millRows={millRows}
+                gateDonga={curGateDonga}
+                gateDongaDelta={gateDongaDelta}
+                priorGateDonga={priorGateDonga}
+                centerDongaDelta={centerDongaDelta}
+                priorCenterDonga={priorCenterDonga}
                 compareLabel={kpiCompareLabel}
               />
             </div>

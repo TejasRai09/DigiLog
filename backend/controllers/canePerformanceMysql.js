@@ -166,30 +166,107 @@ async function runPack(name, ctx) {
       return { filterOptions };
     }
     case 'kpis': {
-      const [rows] = await mysqlPool.execute(
-        `SELECT
-          COUNT(DISTINCT challan_no) as totalChallan,
-          IFNULL(AVG(yard_waiting_time), 0) as yardWaiting,
-          IFNULL(AVG(unloading_time), 0) as dongaWait,
-          IFNULL(AVG(truck_transit_time), 0) as truckTransit,
-          IFNULL(AVG(COALESCE(truck_holding_time_center, truck_holding_time_center_minutes / 60.0, holding_time_center)), 0) as truckHolding,
-          IFNULL(AVG(holding_time_center), 0) as avgCenterWait,
-          IFNULL(
-            SUM(CASE WHEN cane_holding_time IS NOT NULL THEN cane_holding_time * cane_qty_qtls END)
-            / NULLIF(SUM(CASE WHEN cane_holding_time IS NOT NULL THEN cane_qty_qtls END), 0)
-          , 0) as caneHolding
-        FROM cnt_performance WHERE ${c.sql}`,
-        c.params
-      );
-      const r = rows[0] || {};
+      const [centerRes, gateRes] = await Promise.all([
+        mysqlPool.execute(
+          `SELECT
+            COUNT(DISTINCT challan_no) as totalChallan,
+            IFNULL(SUM(CASE WHEN yard_waiting_time >= 0 THEN yard_waiting_time END), 0) as centerWaitSum,
+            COUNT(CASE WHEN yard_waiting_time >= 0 THEN 1 END) as centerWaitRows,
+            IFNULL(AVG(unloading_time), 0) as dongaWait,
+            IFNULL(AVG(truck_transit_time), 0) as truckTransit,
+            IFNULL(AVG(mx.max_minutes / 60.0), 0) as truckHolding,
+            IFNULL(AVG(holding_time_center), 0) as avgCenterWait,
+            IFNULL(SUM(
+              CASE
+                WHEN vehicle_arrival_center IS NOT NULL
+                  AND gate_weighment_time IS NOT NULL
+                  AND cane_qty_qtls IS NOT NULL
+                  AND TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gate_weighment_time) >= 0
+                THEN (TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gate_weighment_time) / 60.0) * cane_qty_qtls
+              END
+            ), 0) as caneHoldSum,
+            IFNULL(SUM(
+              CASE
+                WHEN vehicle_arrival_center IS NOT NULL
+                  AND gate_weighment_time IS NOT NULL
+                  AND cane_qty_qtls IS NOT NULL
+                  AND TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gate_weighment_time) >= 0
+                THEN cane_qty_qtls
+              END
+            ), 0) as caneHoldQty
+          FROM cnt_performance
+          LEFT JOIN (
+            SELECT challan_no AS hold_challan_no,
+                   challan_issue_time AS hold_issue_time,
+                   MAX(truck_holding_time_center_minutes) AS max_minutes
+            FROM cnt_performance
+            WHERE challan_no IS NOT NULL
+              AND truck_holding_time_center_minutes IS NOT NULL
+            GROUP BY challan_no, challan_issue_time
+          ) mx ON mx.hold_challan_no = cnt_performance.challan_no
+              AND mx.hold_issue_time <=> cnt_performance.challan_issue_time
+          WHERE ${c.sql}`,
+          c.params
+        ),
+        mysqlPool.execute(
+          `SELECT
+            IFNULL(SUM(
+              CASE
+                WHEN token_datetime IS NOT NULL
+                  AND gross_datetime IS NOT NULL
+                  AND TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) >= 0
+                THEN TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0
+              END
+            ), 0) as gateWaitSum,
+            COUNT(
+              CASE
+                WHEN token_datetime IS NOT NULL
+                  AND gross_datetime IS NOT NULL
+                  AND TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) >= 0
+                THEN 1
+              END
+            ) as gateWaitRows,
+            IFNULL(SUM(
+              CASE
+                WHEN token_datetime IS NOT NULL
+                  AND gross_datetime IS NOT NULL
+                  AND purchase_qtl IS NOT NULL
+                  AND TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) >= 0
+                THEN (TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0) * purchase_qtl
+              END
+            ), 0) as gateCaneHoldSum,
+            IFNULL(SUM(
+              CASE
+                WHEN token_datetime IS NOT NULL
+                  AND gross_datetime IS NOT NULL
+                  AND purchase_qtl IS NOT NULL
+                  AND TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) >= 0
+                THEN purchase_qtl
+              END
+            ), 0) as gateCaneHoldQty
+          FROM g_ctc
+          WHERE ${g.sql}`,
+          g.params
+        ),
+      ]);
+      const r = centerRes[0][0] || {};
+      const gate = gateRes[0][0] || {};
+      const waitRows = Number(r.centerWaitRows || 0) + Number(gate.gateWaitRows || 0);
+      const yardWaiting = waitRows
+        ? (Number(r.centerWaitSum || 0) + Number(gate.gateWaitSum || 0)) / waitRows
+        : 0;
+      const caneHoldQty = Number(r.caneHoldQty || 0) + Number(gate.gateCaneHoldQty || 0);
+      const caneHolding = caneHoldQty
+        ? (Number(r.caneHoldSum || 0) + Number(gate.gateCaneHoldSum || 0)) / caneHoldQty
+        : 0;
       return {
         kpis: {
           totalChallan: r.totalChallan || 0,
-          yardWaiting: Number(r.yardWaiting || 0),
+          yardWaiting,
           waCane: Number(r.dongaWait || 0),
           truckTransit: Number(r.truckTransit || 0),
           truckHolding: Number(r.truckHolding || 0),
-          caneHolding: Number(r.caneHolding || 0),
+          caneHolding,
           avgCenterWait: Number(r.avgCenterWait || 0),
         },
       };
@@ -200,10 +277,11 @@ async function runPack(name, ctx) {
           COUNT(purchy_no) as trips, COUNT(DISTINCT challan_no) as challans,
           SUM(cane_qty_qtls) as cane,
           IFNULL(AVG(holding_time_center),0) as avgCenterWait,
+          IFNULL(AVG(TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gross_weighment_centre) / 60.0), 0) as farmerVehicleHold,
           IFNULL(AVG(truck_transit_time),0) as avgTravelToYard,
-          IFNULL(AVG(yard_waiting_time),0) as avgYardWait,
-          IFNULL(MIN(yard_waiting_time),0) as minYardWait,
-          IFNULL(MAX(yard_waiting_time),0) as maxYardWait,
+          IFNULL(AVG(CASE WHEN yard_waiting_time >= 0 THEN yard_waiting_time END),0) as avgYardWait,
+          IFNULL(MIN(CASE WHEN yard_waiting_time >= 0 THEN yard_waiting_time END),0) as minYardWait,
+          IFNULL(MAX(CASE WHEN yard_waiting_time >= 0 THEN yard_waiting_time END),0) as maxYardWait,
           IFNULL(AVG(unloading_time),0) as avgDongaWait,
           0 as devGateYard, 0 as devCenterYard, 0 as devMill
         FROM cnt_performance WHERE ${c.sql}
@@ -213,13 +291,16 @@ async function runPack(name, ctx) {
       return { procurementFlow: rows };
     }
     case 'gateYard': {
+      // Yard Avg Time = Tokendatetime → Grossdatetime (skip negative / reversed clocks)
+      const yardHrs = `TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0`;
+      const yardOk = `token_datetime IS NOT NULL AND gross_datetime IS NOT NULL AND ${yardHrs} >= 0`;
       const [rows] = await mysqlPool.execute(
         `SELECT IFNULL(sup_mod,'Unknown') as mode, COUNT(purchyno) as vehicles,
           SUM(purchase_qtl) as cane,
-          AVG(yard_holding_time) as avgYardHrs,
-          MIN(yard_holding_time) as minYardHrs,
-          MAX(yard_holding_time) as maxYardHrs,
-          SUM(CASE WHEN yard_holding_time > 8 THEN 1 ELSE 0 END) as devOver8H
+          IFNULL(AVG(CASE WHEN ${yardOk} THEN ${yardHrs} END), 0) as avgYardHrs,
+          IFNULL(MIN(CASE WHEN ${yardOk} THEN ${yardHrs} END), 0) as minYardHrs,
+          IFNULL(MAX(CASE WHEN ${yardOk} THEN ${yardHrs} END), 0) as maxYardHrs,
+          SUM(CASE WHEN ${yardOk} AND ${yardHrs} > 8 THEN 1 ELSE 0 END) as devOver8H
         FROM g_ctc WHERE ${g.sql}
         GROUP BY sup_mod ORDER BY vehicles DESC`,
         g.params
@@ -230,19 +311,22 @@ async function runPack(name, ctx) {
       };
     }
     case 'gate2Charts': {
-      // Yard holding trends for Gate 2 (from g_ctc — not center holding / purchy overrun)
+      // Yard holding trends for Gate 2 — same Tokendatetime → Grossdatetime gap as the Yard table
+      const yardHrs = `TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0`;
+      const yardOk = `token_datetime IS NOT NULL AND gross_datetime IS NOT NULL AND ${yardHrs} >= 0`;
       const [[yardHoldingTrend], [yardExceedTrend]] = await Promise.all([
         mysqlPool.execute(
           `SELECT m_date as date, IFNULL(sup_mod,'Unknown') as mode,
-            AVG(yard_holding_time) as holdingHrs
-          FROM g_ctc WHERE m_date IS NOT NULL AND yard_holding_time IS NOT NULL AND ${g.sql}
+            AVG(${yardHrs}) as holdingHrs
+          FROM g_ctc WHERE m_date IS NOT NULL
+            AND ${yardOk} AND ${g.sql}
           GROUP BY m_date, sup_mod ORDER BY date`,
           g.params
         ),
         mysqlPool.execute(
           `SELECT m_date as date, IFNULL(sup_mod,'Unknown') as mode,
-            SUM(CASE WHEN yard_holding_time > 8 THEN 1 ELSE 0 END) as exceedCount
-          FROM g_ctc WHERE m_date IS NOT NULL AND ${g.sql}
+            SUM(CASE WHEN ${yardHrs} > 8 THEN 1 ELSE 0 END) as exceedCount
+          FROM g_ctc WHERE m_date IS NOT NULL AND ${yardOk} AND ${g.sql}
           GROUP BY m_date, sup_mod ORDER BY date`,
           g.params
         ),
@@ -250,15 +334,25 @@ async function runPack(name, ctx) {
       return { yardHoldingTrend, yardExceedTrend };
     }
     case 'gateMill': {
-      const [rows] = await mysqlPool.execute(
-        `SELECT IFNULL(sup_mod,'Unknown') as mode, COUNT(purchyno) as vehicles,
-          AVG(unloading_time) as avgDongaHrs,
-          SUM(CASE WHEN unloading_time > 0.5 THEN 1 ELSE 0 END) as devOver05H
-        FROM g_ctc WHERE ${g.sql}
-        GROUP BY sup_mod ORDER BY mode`,
-        g.params
-      );
-      return { gateMill: rows };
+      const [modeRes, overallRes] = await Promise.all([
+        mysqlPool.execute(
+          `SELECT IFNULL(sup_mod,'Unknown') as mode, COUNT(purchyno) as vehicles,
+            AVG(unloading_time) as avgDongaHrs,
+            SUM(CASE WHEN unloading_time > 0.5 THEN 1 ELSE 0 END) as devOver05H
+          FROM g_ctc WHERE ${g.sql}
+          GROUP BY sup_mod ORDER BY mode`,
+          g.params
+        ),
+        mysqlPool.execute(
+          `SELECT AVG(unloading_time) as gateDongaHrs
+          FROM g_ctc WHERE ${g.sql}`,
+          g.params
+        ),
+      ]);
+      return {
+        gateMill: modeRes[0],
+        gateDongaHrs: Number(overallRes[0][0]?.gateDongaHrs || 0),
+      };
     }
     case 'gateSidebar': {
       const [[sidebar], [overruns]] = await Promise.all([

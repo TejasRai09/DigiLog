@@ -246,9 +246,16 @@ async function performSync() {
     const waitYard = numOrNull(r.WaitingTimeYard);
     const waitDonga = numOrNull(r.WaitingTimeDonga);
 
+    // Power BI WA Cane Holding Time: M_TokenDate_Time → TT_GRODATETIME (minutes / 60)
+    const arrivalCenter = parseDateStr(r.M_TokenDate_Time);
+    const gateWeighment = parseDateStr(r.TT_GRODATETIME);
     let caneHold = null;
-    if (waitCnt != null || travelCntYard != null || waitYard != null || waitDonga != null) {
-      caneHold = +(((waitCnt || 0) + (travelCntYard || 0) + (waitYard || 0) + (waitDonga || 0)) / 60.0).toFixed(4);
+    if (arrivalCenter && gateWeighment) {
+      const startMs = new Date(arrivalCenter.replace(' ', 'T')).getTime();
+      const endMs = new Date(gateWeighment.replace(' ', 'T')).getTime();
+      if (Number.isFinite(startMs) && Number.isFinite(endMs)) {
+        caneHold = +(Math.round((endMs - startMs) / 60000) / 60.0).toFixed(4);
+      }
     }
 
     return [
@@ -266,10 +273,10 @@ async function performSync() {
       parseDateStr(r.TareWeighmentCentre),
       intOrNull(r.CHALLAN),
       parseDateStr(r.CH_DEP_DATE),
-      parseDateStr(r.M_TokenDate_Time),
+      arrivalCenter,
       parseDateStr(r.TT_TOKDATETIME),
       parseDateStr(r.KTOKENDATETIME),
-      parseDateStr(r.TT_GRODATETIME),
+      gateWeighment,
       parseDateStr(r.TT_DATE),
       reportDate,
       waitCnt != null ? +(waitCnt / 60.0).toFixed(4) : null,
