@@ -54,47 +54,6 @@ import ChartCardToolbar from '../../components/bi/ChartCardToolbar';
 import BiChartExpandModal from '../../components/bi/BiChartExpandModal';
 import CompareRangeBadge from '../../components/bi/CompareRangeBadge';
 
-// ─── FIELD MOCK DATA (unchanged) ────────────────────────────────
-const fieldBrixTrendData = [
-  { date: 'Jan 24', topBrix: 18.2, midBrix: 19.1, bottomBrix: 19.5 },
-  { date: 'Feb 24', topBrix: 19.5, midBrix: 20.2, bottomBrix: 20.8 },
-  { date: 'Mar 24', topBrix: 20.1, midBrix: 20.5, bottomBrix: 21.0 },
-  { date: 'Apr 24', topBrix: 19.8, midBrix: 20.1, bottomBrix: 20.6 },
-  { date: 'May 24', topBrix: 17.2, midBrix: 17.8, bottomBrix: 18.2 },
-  { date: 'Jun 24', topBrix: 14.1, midBrix: 14.5, bottomBrix: 15.0 },
-  { date: 'Jul 24', topBrix: 11.5, midBrix: 11.8, bottomBrix: 12.1 },
-  { date: 'Aug 24', topBrix: 8.2, midBrix: 8.5, bottomBrix: 8.9 },
-  { date: 'Sep 24', topBrix: 5.1, midBrix: 5.4, bottomBrix: 5.7 },
-  { date: 'Oct 24', topBrix: 3.2, midBrix: 3.5, bottomBrix: 3.8 },
-  { date: 'Nov 24', topBrix: 18.9, midBrix: 19.87, bottomBrix: 20.4 },
-];
-
-const cropConditionData = [
-  { name: 'Good', value: 2140, color: '#3b82f6' },
-  { name: 'Diseased', value: 0, color: '#93c5fd' },
-];
-
-const soilTypeMaturityData = [
-  { soil: 'Loam', samples: 1800, maturity: 0.967 },
-  { soil: 'Sandy Loam', samples: 450, maturity: 0.981 },
-  { soil: 'Sandy', samples: 120, maturity: 0.917 },
-  { soil: 'Clay', samples: 90, maturity: 0.930 },
-];
-
-const landAreaMaturityData = [
-  { name: 'Lowland', value: 49.29, maturity: 0.96, color: '#1d4ed8' },
-  { name: 'Upland', value: 50.71, maturity: 0.99, color: '#60a5fa' },
-];
-
-const cropVarietyData = [
-  { variety: 'CO0238', samples: 1400, maturity: 0.97 },
-  { variety: 'CO0118', samples: 400, maturity: 0.99 },
-  { variety: 'COLK94184', samples: 180, maturity: 0.94 },
-  { variety: 'Others', samples: 160, maturity: 0.96 },
-  { variety: 'COS8272', samples: 30, maturity: 0.97 },
-  { variety: 'COPK5191', samples: 20, maturity: 0.88 },
-];
-
 // ─── Yard condition colours (Power BI palette) ───────────────────
 const CONDITION_COLORS = {
   Clean: '#3b82f6',
@@ -832,13 +791,13 @@ export default function BrixSamplingDashboard() {
                 <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                   <BiKpiCard
                     title="AVG MID BRIX %"
-                    value={parseFloat(fieldStats?.avgMidBrix?.value ?? 19.46)}
+                    value={parseFloat(fieldStats?.avgMidBrix?.value ?? 0)}
                     pyValue={fieldStats?.avgMidBrix?.pyValue != null ? Number(fieldStats.avgMidBrix.pyValue) : undefined}
                     unit="%"
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
-                    chartData={fieldTrend.length ? fieldTrend : fieldBrixTrendData}
+                    chartData={fieldTrend}
                     dataKey="midBrix"
                     chartType="area"
                     chartColor="#10b981"
@@ -846,13 +805,13 @@ export default function BrixSamplingDashboard() {
                   />
                   <BiKpiCard
                     title="AVERAGE MATURITY"
-                    value={parseFloat(fieldStats?.avgMaturity?.value ?? 1.0)}
+                    value={parseFloat(fieldStats?.avgMaturity?.value ?? 0)}
                     pyValue={fieldStats?.avgMaturity?.pyValue != null ? Number(fieldStats.avgMaturity.pyValue) : undefined}
                     unit="ratio"
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
-                    chartData={fieldTrend.length ? fieldTrend : fieldBrixTrendData}
+                    chartData={fieldTrend}
                     dataKey="midBrix"
                     chartType="line"
                     chartColor="#6366f1"
@@ -860,13 +819,13 @@ export default function BrixSamplingDashboard() {
                   />
                   <BiKpiCard
                     title="TOTAL SAMPLES"
-                    value={parseFloat(fieldStats?.totalSamples?.value ?? 2645)}
+                    value={parseFloat(fieldStats?.totalSamples?.value ?? 0)}
                     pyValue={fieldStats?.totalSamples?.pyValue != null ? Number(fieldStats.totalSamples.pyValue) : undefined}
                     unit="samples"
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
-                    chartData={fieldTrend.length ? fieldTrend : fieldBrixTrendData}
+                    chartData={fieldTrend}
                     dataKey="midBrix"
                     chartType="area"
                     chartColor="#3b82f6"
@@ -874,14 +833,14 @@ export default function BrixSamplingDashboard() {
                   />
                   <BiKpiCard
                     title={`BOTTOM BRIX < ${fieldStats?.brixThreshold ?? 18}%`}
-                    value={parseFloat(fieldStats?.pctBottomBrixLt18?.value ?? 17.0)}
+                    value={parseFloat(fieldStats?.pctBottomBrixLt18?.value ?? 0)}
                     pyValue={fieldStats?.pctBottomBrixLt18?.pyValue != null ? Number(fieldStats.pctBottomBrixLt18.pyValue) : undefined}
                     unit="%"
                     inverseColor
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
-                    chartData={fieldTrend.length ? fieldTrend : fieldBrixTrendData}
+                    chartData={fieldTrend}
                     dataKey="bottomBrix"
                     chartType="area"
                     chartColor="#f59e0b"
@@ -911,7 +870,7 @@ export default function BrixSamplingDashboard() {
                           compact
                           isDarkMode={darkMode}
                           onExpand={() => {
-                            const rows = fieldTrend.length ? fieldTrend : fieldBrixTrendData;
+                            const rows = fieldTrend;
                             openBrixChart({
                               title: 'Brix Trend Across Plant Sections',
                               data: rows,
@@ -941,7 +900,7 @@ export default function BrixSamplingDashboard() {
                     </div>
                     <div className="flex-1 min-h-[140px] w-full">
                       <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={fieldTrend.length ? fieldTrend : fieldBrixTrendData} margin={{ top: 5, right: 10, left: -25, bottom: 0 }}>
+                        <LineChart data={fieldTrend} margin={{ top: 5, right: 10, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.5} />
                           <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} />
                           <YAxis tickLine={false} tick={{ fontSize: 12, fill: tickColor }} domain={[0, 35]} />
@@ -970,7 +929,7 @@ export default function BrixSamplingDashboard() {
                             compact
                             isDarkMode={darkMode}
                             onExpand={() => {
-                              const rows = fieldCropCond.length ? fieldCropCond : cropConditionData;
+                              const rows = fieldCropCond;
                               openBrixChart({
                                 title: 'Crop Standing',
                                 data: rows,
@@ -1000,8 +959,8 @@ export default function BrixSamplingDashboard() {
                       <div className="flex-1 w-full relative flex items-center justify-center min-h-[175px] sm:min-h-[190px]">
                         <ResponsiveContainer width="100%" height="100%">
                           <PieChart>
-                            <Pie data={fieldCropCond.length ? fieldCropCond : cropConditionData} cx="50%" cy="50%" innerRadius={62} outerRadius={95} dataKey="value">
-                              {(fieldCropCond.length ? fieldCropCond : cropConditionData).map((entry, i) => (
+                            <Pie data={fieldCropCond} cx="50%" cy="50%" innerRadius={62} outerRadius={95} dataKey="value">
+                              {(fieldCropCond).map((entry, i) => (
                                 <Cell key={`cc-${i}`} fill={entry.color || '#3b82f6'} />
                               ))}
                             </Pie>
@@ -1040,7 +999,7 @@ export default function BrixSamplingDashboard() {
                             compact
                             isDarkMode={darkMode}
                             onExpand={() => {
-                              const rows = fieldLandType.length ? fieldLandType : landAreaMaturityData;
+                              const rows = fieldLandType;
                               openBrixChart({
                                 title: 'Land Topography',
                                 data: rows,
@@ -1070,8 +1029,8 @@ export default function BrixSamplingDashboard() {
                       <div className="flex-1 w-full flex items-center justify-center min-h-[175px] sm:min-h-[190px]">
                         <ResponsiveContainer width="100%" height="100%">
                           <PieChart>
-                            <Pie data={fieldLandType.length ? fieldLandType : landAreaMaturityData} cx="50%" cy="50%" outerRadius={95} dataKey="value">
-                              {(fieldLandType.length ? fieldLandType : landAreaMaturityData).map((entry, i) => (
+                            <Pie data={fieldLandType} cx="50%" cy="50%" outerRadius={95} dataKey="value">
+                              {(fieldLandType).map((entry, i) => (
                                 <Cell key={`lt-${i}`} fill={entry.color || (i === 0 ? '#6366f1' : '#06b6d4')} />
                               ))}
                             </Pie>
@@ -1167,7 +1126,7 @@ export default function BrixSamplingDashboard() {
                           compact
                           isDarkMode={darkMode}
                           onExpand={() => {
-                            const rows = fieldSoilType.length ? fieldSoilType : soilTypeMaturityData;
+                            const rows = fieldSoilType;
                             openBrixChart({
                               title: 'Maturity by Soil Type',
                               data: rows,
@@ -1196,7 +1155,7 @@ export default function BrixSamplingDashboard() {
                     </div>
                     <div className="flex-1 w-full min-h-0">
                       <ResponsiveContainer width="100%" height="100%">
-                        <ComposedChart data={fieldSoilType.length ? fieldSoilType : soilTypeMaturityData} margin={{ top: 4, right: 0, left: -25, bottom: 0 }}>
+                        <ComposedChart data={fieldSoilType} margin={{ top: 4, right: 0, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.5} />
                           <XAxis dataKey="soil" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} />
                           <YAxis yAxisId="left" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} />
@@ -1220,7 +1179,7 @@ export default function BrixSamplingDashboard() {
                           compact
                           isDarkMode={darkMode}
                           onExpand={() => {
-                            const rows = fieldVariety.length ? fieldVariety : cropVarietyData;
+                            const rows = fieldVariety;
                             openBrixChart({
                               title: 'Maturity by Crop Variety',
                               data: rows,
@@ -1249,7 +1208,7 @@ export default function BrixSamplingDashboard() {
                     </div>
                     <div className="flex-1 w-full min-h-0">
                       <ResponsiveContainer width="100%" height="100%">
-                        <ComposedChart data={fieldVariety.length ? fieldVariety : cropVarietyData} margin={{ top: 4, right: 0, left: -25, bottom: 0 }}>
+                        <ComposedChart data={fieldVariety} margin={{ top: 4, right: 0, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.5} />
                           <XAxis dataKey="variety" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} />
                           <YAxis yAxisId="left" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} />

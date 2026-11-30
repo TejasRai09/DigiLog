@@ -98,12 +98,19 @@ const getCentreMaturityBiData = async (req, res) => {
          SELECT MIN(purchase_date) AS min_d, MAX(purchase_date) AS max_d FROM centre_purchase_data WHERE purchase_date IS NOT NULL
        ) t`,
     );
+    const [[purchaseBound]] = await pool.query(
+      `SELECT MAX(purchase_date) AS purchaseMax
+       FROM centre_purchase_data
+       WHERE purchase_date IS NOT NULL`,
+    );
     const metaPayload = {
       availableSeasons: seasonsRes.map((s) => s.season_label),
       seasonMapping: mappingDict,
       dateRange: {
-        minDate: dateRange?.minDate || null,
-        maxDate: dateRange?.maxDate || null,
+        minDate: toIsoDate(dateRange?.minDate) || null,
+        maxDate: toIsoDate(dateRange?.maxDate) || null,
+        // Same To-date anchor as Management Dashboard (latest purchase, not indent).
+        purchaseMax: toIsoDate(purchaseBound?.purchaseMax) || null,
       },
     };
 
