@@ -1,28 +1,15 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Maximize2, Minimize2 } from "lucide-react";
+import { Info, Maximize2, Minimize2 } from "lucide-react";
 
 /* ==================================================================
-   Cut to Crush Process KPIs — 2D process map (no Three.js).
-   Fixed 1400 x 790 canvas, scaled to the host. Live cane data.
+   Cut to Crush Process KPIs — 2D process map.
+   Fixed 1800 x 960 canvas, scaled to fit the host. Live cane data.
    ================================================================== */
 
-const C = {
-  navy: "#0b1f5c",
-  navy2: "#1c3d91",
-  blue: "#2f80ed",
-  text: "#1b2540",
-  sub: "#5d6a82",
-  border: "#d9e0eb",
-  stripe: "#f3f6fa",
-  over: "#d0392b",
-  road: "#e1e7f0",
-  amber: "#f4b740",
-};
-const FONT = "'Inter', 'Segoe UI', system-ui, Arial, sans-serif";
-const NUM = { fontVariantNumeric: "tabular-nums" };
-const SHADOW = "0 1px 2px rgba(15,30,70,.06), 0 4px 14px rgba(15,30,70,.06)";
-const CANVAS_W = 1400;
-const CANVAS_H = 790;
+const CANVAS_W = 1960;
+/** Banner removed — shift scene up and shorten canvas so less empty space under the filter bar. */
+const CONTENT_SHIFT_Y = 78;
+const CANVAS_H = 960 - CONTENT_SHIFT_Y;
 
 function cellStr(value) {
   if (value == null || value === "" || value === "-") return "";
@@ -54,13 +41,6 @@ function modeRank(mode) {
   return index === -1 ? MODE_ORDER.length : index;
 }
 
-/** Card height for header + body rows + Total (includes padding and 1px borders). */
-function dataTableHeight(rowCount) {
-  const chrome = 4 + 8 + 2;
-  if (!rowCount) return chrome + 30 + 42;
-  return chrome + 30 + rowCount * 21 + 1 + 26;
-}
-
 function splitTable(rows, columns, fields) {
   const list = Array.isArray(rows) ? rows : [];
   const body = list
@@ -77,663 +57,986 @@ function splitTable(rows, columns, fields) {
   };
 }
 
-const Abs = ({ x, y, w, h, style, children, className }) => (
-  <div
-    className={className}
-    style={{ position: "absolute", left: x, top: y, width: w, height: h, boxSizing: "border-box", ...style }}
-  >
-    {children}
-  </div>
-);
+function pct(delta) {
+  return delta > 0 ? `+${delta.toFixed(1)}%` : `${delta.toFixed(1)}%`;
+}
 
-const Card = (p) => (
-  <Abs
-    {...p}
-    style={{
-      background: "#fff",
-      border: `1px solid ${C.border}`,
-      borderRadius: 12,
-      boxShadow: SHADOW,
-      overflow: "hidden",
-      ...p.style,
-    }}
-  />
-);
+const KEYFRAMES = `
+  @import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap");
+  @keyframes c2c-drive-trolley{from{left:-88px}to{left:100%}}
+  @keyframes c2c-weigh{0%{transform:translateX(-220px);opacity:1}20%,35%{transform:translateX(112px);opacity:1}50%{transform:translateX(390px);opacity:1}50.1%,100%{transform:translateX(-220px);opacity:0}}
+  @keyframes c2c-weigh-out{0%{transform:translateX(390px);opacity:1}15%,35%{transform:translateX(133px);opacity:1}55%{transform:translateX(-220px);opacity:1}55.1%,100%{transform:translateX(390px);opacity:0}}
+  @keyframes c2c-boom{0%,64%{transform:rotate(0deg)}72%,94%{transform:rotate(-82deg)}100%{transform:rotate(0deg)}}
+  @keyframes c2c-boom-out{0%,64%{transform:rotate(0deg)}72%,94%{transform:rotate(82deg)}100%{transform:rotate(0deg)}}
+  @keyframes c2c-stop-light{0%,66%{fill:#e03a2c}67%,96%{fill:#3a4a41}100%{fill:#e03a2c}}
+  @keyframes c2c-go-light{0%,66%{fill:#3a4a41}67%,96%{fill:#4cd06a}100%{fill:#3a4a41}}
+  @keyframes c2c-belt{from{transform:translateY(0)}to{transform:translateY(112px)}}
+  @keyframes c2c-spin{to{transform:rotate(360deg)}}
+  @keyframes c2c-spin-back{to{transform:rotate(-360deg)}}
+  @keyframes c2c-down-weigh{0%{transform:translateY(-60px);opacity:1}18%,35%{transform:translateY(118px);opacity:1}56%{transform:translateY(370px);opacity:1}56.1%,100%{transform:translateY(-60px);opacity:0}}
+  @keyframes c2c-up-weigh{0%{transform:translateY(370px);opacity:1}22%,35%{transform:translateY(118px);opacity:1}51%{transform:translateY(-60px);opacity:1}51.1%,100%{transform:translateY(370px);opacity:0}}
+  @keyframes c2c-center-exit{0%{offset-distance:0%;opacity:1}26%,36%{offset-distance:661px;opacity:1}51%{offset-distance:100%;opacity:1}51.1%,100%{offset-distance:0%;opacity:0}}
+`;
 
-function DataTable({ data, colWidths, limit }) {
-  const { columns, rows, total } = data;
-  const cell = (i) => ({
-    width: colWidths[i],
-    flex: "none",
-    textAlign: i === 0 ? "left" : "right",
-    paddingRight: i === 0 ? 0 : 8,
-    whiteSpace: "nowrap",
-    overflow: "hidden",
-    boxSizing: "border-box",
-    ...NUM,
-  });
+/* Center -> down the left road -> right along the bottom road, out through Gate 2 into the yard. */
+const CENTER_EXIT_PATH = {
+  offsetPath: "path('M99 680 V842 Q99 862 119 862 H976')",
+  offsetRotate: "0deg",
+};
+
+const TONES = {
+  good: "bg-[#ddf2e2] text-[#176434]",
+  bad: "bg-[#fde4e1] text-[#a3231a]",
+};
+
+const TH =
+  "box-content h-[42px] whitespace-pre-line border-b-2 border-[#2f7d4a] px-2 py-0 text-right text-[11.5px] font-bold leading-[1.25] text-[#55675c] first:text-left";
+const ROW = "even:bg-[#f3f7ec]";
+const CELL = "box-content h-[26px] px-2 py-0 text-right text-[13px] first:text-left";
+const TD = `${CELL} font-semibold text-[#1c3327]`;
+const TD_ALERT = `${CELL} font-extrabold text-[#c0271c]`;
+const TF =
+  "box-content h-[30px] border-t-2 border-[#c7851b] bg-[#fdf5e2] px-2 py-0 text-right text-[13px] font-extrabold text-[#1c3327] first:text-left";
+
+const CARD = "bg-[#ffffff] border border-[#dde5cf] rounded-[14px] shadow-[0_8px_22px_rgba(18,55,42,0.09)]";
+
+/** Green when the move is good for the plant: lower times, more trips. */
+function Change({ delta, compareLabel, priorValue, upIsGood = false, suffix = "", className = "" }) {
+  if (delta == null || !Number.isFinite(delta) || !compareLabel) return null;
+  const good = upIsGood ? delta >= 0 : delta <= 0;
+  const tip =
+    priorValue != null && priorValue !== ""
+      ? `${compareLabel}: ${priorValue}`
+      : undefined;
   return (
-    <div style={{ padding: "4px 10px 8px", fontSize: 12.5, color: C.text }}>
-      <div
-        style={{
-          display: "flex",
-          height: 30,
-          alignItems: "center",
-          fontSize: 11.5,
-          fontWeight: 600,
-          color: C.sub,
-          borderBottom: `1.5px solid ${C.blue}`,
-        }}
+    <span title={tip} className={`${className} ${good ? TONES.good : TONES.bad}`}>
+      {pct(delta)}
+      {suffix}
+    </span>
+  );
+}
+
+function InfoTip({ text, title, lines, align = "right", className = "" }) {
+  const pos = align === "center" ? "left-1/2 -translate-x-1/2" : align === "left" ? "left-0" : "right-0";
+  const aria = title
+    ? [title, ...(Array.isArray(lines) ? lines : [])].filter(Boolean).join(". ")
+    : text;
+  return (
+    <span
+      tabIndex={0}
+      aria-label={aria}
+      className={`group relative inline-flex cursor-help items-center text-[#2f7d4a] outline-none hover:text-[#12372a] focus:text-[#12372a] ${className}`}
+    >
+      <Info className="h-[15px] w-[15px]" strokeWidth={2.4} />
+      <span
+        role="tooltip"
+        className={`pointer-events-none invisible absolute bottom-full z-30 mb-[8px] w-max max-w-[380px] rounded-[10px] bg-[#12372a] px-[14px] py-[9px] text-left text-[#ffffff] opacity-0 shadow-[0_10px_24px_rgba(18,55,42,0.28)] transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100 ${pos}`}
       >
-        {columns.map((c, i) => (
-          <div key={`${c}-${i}`} style={{ ...cell(i), paddingLeft: i === 0 ? 6 : 0 }}>{c}</div>
-        ))}
-      </div>
-      {rows.length === 0 ? (
-        <div style={{ height: 42, display: "flex", alignItems: "center", paddingLeft: 6, color: C.sub, fontSize: 12 }}>
-          No data for selected range
-        </div>
-      ) : rows.map((r, ri) => (
-        <div
-          key={ri}
-          className="ctc-trow"
-          style={{
-            display: "flex",
-            height: 21,
-            alignItems: "center",
-            background: ri % 2 ? C.stripe : "transparent",
-            borderRadius: 4,
-          }}
-        >
-          {r.map((v, i) => {
-            const over = limit && i === 1 && parseFloat(String(v).replace(/,/g, "")) > limit;
+        {title ? (
+          <span className="flex flex-col gap-[6px]">
+            <span className="text-[16px] font-extrabold leading-[1.3]">{title}</span>
+            {Array.isArray(lines) && lines.length > 0 && (
+              <span className="flex flex-col gap-[3px] text-[13px] font-semibold leading-[1.35] text-[#d7e6db]">
+                {lines.map((line) => (
+                  <span key={line}>{line}</span>
+                ))}
+      </span>
+            )}
+          </span>
+        ) : (
+          <span className="whitespace-pre-line text-[16px] font-bold leading-[1.35]">{text}</span>
+        )}
+      </span>
+    </span>
+  );
+}
+
+function DataTable({ data, alertCol, alertAbove, colTooltips }) {
+  const { columns, rows, total } = data;
+  const isAlert = (v, i) =>
+    alertAbove != null && i === alertCol && parseFloat(String(v).replace(/,/g, "")) > alertAbove;
+  return (
+    <table className="w-full border-collapse tabular-nums">
+      <thead>
+        <tr>
+          {columns.map((c, i) => {
+            const tip = colTooltips?.[i];
             return (
-              <div
-                key={i}
-                style={{
-                  ...cell(i),
-                  paddingLeft: i === 0 ? 6 : 0,
-                  color: over ? C.over : undefined,
-                  fontWeight: over ? 600 : 400,
-                }}
-              >
-                {v}
-              </div>
+              <th key={`${c}-${i}`} className={TH}>
+                {tip ? (
+                  <span className="inline-flex items-end justify-end gap-[4px]">
+                    <span>{c}</span>
+                    <InfoTip text={tip} className="pb-[1px]" />
+                  </span>
+                ) : (
+                  c
+                )}
+              </th>
             );
           })}
-        </div>
-      ))}
-      {total ? (
-        <div
-          style={{
-            display: "flex",
-            height: 26,
-            alignItems: "center",
-            fontWeight: 700,
-            borderTop: `1.5px solid ${C.blue}`,
-            marginTop: 1,
-          }}
-        >
+        </tr>
+      </thead>
+      <tbody>
+      {rows.length === 0 ? (
+          <tr>
+            <td colSpan={columns.length} className={`${CELL} font-semibold text-[#55675c]`}>
+          No data for selected range
+            </td>
+          </tr>
+        ) : (
+          rows.map((r, ri) => (
+            <tr key={ri} className={ROW}>
+              {r.map((v, i) => (
+                <td key={i} className={isAlert(v, i) ? TD_ALERT : TD}>{v}</td>
+              ))}
+            </tr>
+          ))
+        )}
+      </tbody>
+      <tfoot>
+        <tr>
           {total.map((v, i) => (
-            <div key={i} style={{ ...cell(i), paddingLeft: i === 0 ? 6 : 0 }}>{v}</div>
+            <td key={i} className={TF}>{v}</td>
           ))}
-        </div>
-      ) : null}
-    </div>
+        </tr>
+      </tfoot>
+    </table>
   );
 }
 
-const Tag = ({ x, y, w, h, children }) => (
-  <Abs
-    x={x}
-    y={y}
-    w={w}
-    h={h}
-    style={{
-      background: "linear-gradient(180deg,#fff6d8,#ffe9a8)",
-      border: "1px solid #e2b84a",
-      borderRadius: 8,
-      boxShadow: "0 2px 6px rgba(226,184,74,.35)",
-      fontSize: 11,
-      fontWeight: 600,
-      lineHeight: "13px",
-      color: "#6b4e00",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      textAlign: "center",
-    }}
-  >
-    {children}
-  </Abs>
-);
-
-const ZoneLabel = ({ x, y, w, children, solid = true }) => (
-  <Abs
-    x={x}
-    y={y}
-    w={w}
-    h={30}
-    style={{
-      borderRadius: 999,
-      fontSize: 13.5,
-      fontWeight: 600,
-      letterSpacing: ".02em",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      background: solid ? `linear-gradient(90deg, ${C.navy}, ${C.navy2})` : "#fff",
-      color: solid ? "#fff" : C.navy,
-      border: solid ? "none" : `1px solid ${C.border}`,
-      boxShadow: solid ? "0 4px 10px rgba(11,31,92,.25)" : SHADOW,
-    }}
-  >
-    {children}
-  </Abs>
-);
-
-const ClockIco = ({ color = C.blue }) => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round">
-    <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
+const Clock = ({ size, color }) => (
+  <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
   </svg>
 );
 
-const TruckIco = ({ color = C.blue }) => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" />
-    <path d="M15 18H9" />
-    <path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14v10" />
-    <circle cx="17" cy="18" r="2" />
-    <circle cx="7" cy="18" r="2" />
-  </svg>
-);
-
-const Kpi = ({ x, y, w, h, value, label, delta, compareLabel, size = 44, accent = C.blue }) => {
-  const hasDelta = delta != null && Number.isFinite(delta);
+function Symbols({ id }) {
   return (
-  <Card
-    x={x}
-    y={y}
-    w={w}
-    h={h}
-    style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2 }}
-  >
-    <div
-      style={{
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        height: 3,
-        background: `linear-gradient(90deg, ${accent}, ${C.navy2})`,
-      }}
-    />
-    <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 600, color: C.sub }}>
-      <ClockIco color={accent} />{label}
-    </div>
-    <div style={{ display: "flex", alignItems: "baseline", gap: 5 }}>
-      <span style={{ fontSize: size, fontWeight: 700, color: C.navy, letterSpacing: "-.03em", lineHeight: 1.1, ...NUM }}>
-        {value}
-      </span>
-      <span style={{ fontSize: 13, fontWeight: 600, color: C.sub }}>hrs</span>
-    </div>
-    {hasDelta && compareLabel && (
-      <div style={{
-        fontSize: 10,
-        fontWeight: 700,
-        marginTop: 2,
-        color: delta <= 0 ? "#15803d" : "#b91c1c",
-        background: delta <= 0 ? "rgba(34,197,94,0.12)" : "rgba(239,68,68,0.12)",
-        padding: "1.5px 7px",
-        borderRadius: 6,
-        display: "flex",
-        alignItems: "center",
-        gap: 3
-      }}>
-        <span>{delta > 0 ? `+${delta.toFixed(1)}%` : `${delta.toFixed(1)}%`}</span>
-        <span style={{ color: C.sub, fontWeight: 500, fontSize: 9 }}>vs PY</span>
-      </div>
-    )}
-  </Card>
-  );
-};
-
-function FarmIcon({ uid }) {
-  const stalks = [];
-  for (let row = 0; row < 5; row += 1) {
-    for (let k = 0; k < 6; k += 1) {
-      const x = 24 + k * 11 + row * 8;
-      const y = 60 - k * 5 + row * 5.5;
-      const h = 34 + ((k * 7 + row * 3) % 9);
-      stalks.push(
-        <g key={`${row}-${k}`}>
+    <svg aria-hidden="true" width="0" height="0" className="absolute">
+      <defs>
+        <symbol id={id("cane")} viewBox="0 0 40 100">
+          <path d="M20 100 L19 34" stroke="#6f9a2f" strokeWidth="5" fill="none" />
+          <path d="M17 84 H23 M17 68 H23 M16 52 H23" stroke="#3f6420" strokeWidth="2" />
+          <path d="M19 38 C12 22 6 18 1 20 C9 24 13 32 18 46 Z" fill="#3f8f45" />
+          <path d="M20 36 C26 18 33 12 39 14 C30 19 26 30 21 46 Z" fill="#57a64b" />
+          <path d="M19 40 C17 22 18 8 23 0 C25 14 23 28 21 40 Z" fill="#8bc34a" />
+        </symbol>
+        <symbol id={id("lorry")} viewBox="0 0 150 64">
+          <path d="M4 22 C14 4 34 10 48 6 C66 2 84 10 104 8 L106 26 H4 Z" fill="#7da53a" />
+          <path d="M10 20 L98 9 M8 14 L72 22 M30 8 L102 19" stroke="#4d7524" strokeWidth="2.5" />
+          <rect x="2" y="22" width="106" height="24" rx="3" fill="#8a5a32" />
+          <path d="M18 22 V46 M42 22 V46 M66 22 V46 M90 22 V46" stroke="#5f3a20" strokeWidth="3" />
+          <path d="M0 46 H146 V51 H0 Z" fill="#24302a" />
+          <path d="M112 12 H134 L147 30 V47 H112 Z" fill="#d9962a" />
+          <path d="M118 17 H132 L141 30 H118 Z" fill="#d6ebee" />
+          <circle cx="22" cy="52" r="11" fill="#24302a" />
+          <circle cx="22" cy="52" r="4" fill="#f4ead2" />
+          <circle cx="48" cy="52" r="11" fill="#24302a" />
+          <circle cx="48" cy="52" r="4" fill="#f4ead2" />
+          <circle cx="128" cy="52" r="11" fill="#24302a" />
+          <circle cx="128" cy="52" r="4" fill="#f4ead2" />
+        </symbol>
+        <symbol id={id("lorry-empty")} viewBox="0 0 150 64">
+          <rect x="2" y="22" width="106" height="24" rx="3" fill="#8a5a32" />
+          <rect x="4" y="22" width="102" height="4" fill="#5f3a20" />
+          <path d="M18 22 V46 M42 22 V46 M66 22 V46 M90 22 V46" stroke="#5f3a20" strokeWidth="3" />
+          <path d="M0 46 H146 V51 H0 Z" fill="#24302a" />
+          <path d="M112 12 H134 L147 30 V47 H112 Z" fill="#d9962a" />
+          <path d="M118 17 H132 L141 30 H118 Z" fill="#d6ebee" />
+          <circle cx="22" cy="52" r="11" fill="#24302a" />
+          <circle cx="22" cy="52" r="4" fill="#f4ead2" />
+          <circle cx="48" cy="52" r="11" fill="#24302a" />
+          <circle cx="48" cy="52" r="4" fill="#f4ead2" />
+          <circle cx="128" cy="52" r="11" fill="#24302a" />
+          <circle cx="128" cy="52" r="4" fill="#f4ead2" />
+        </symbol>
+        <symbol id={id("tractor-top")} viewBox="0 0 52 132">
+          <rect x="0" y="40" width="7" height="22" rx="2" fill="#24302a" />
+          <rect x="45" y="40" width="7" height="22" rx="2" fill="#24302a" />
+          <rect x="5" y="2" width="42" height="68" rx="5" fill="#8a5a32" />
+          <rect x="9" y="6" width="34" height="60" rx="3" fill="#b9cf6a" />
+          <path d="M14 7 V65 M20 10 V63 M26 6 V66 M32 9 V64 M38 7 V65" stroke="#5f8a2a" strokeWidth="3" />
+          <path d="M26 70 V80" stroke="#24302a" strokeWidth="4" />
+          <rect x="1" y="80" width="11" height="28" rx="4" fill="#24302a" />
+          <rect x="40" y="80" width="11" height="28" rx="4" fill="#24302a" />
+          <rect x="12" y="78" width="28" height="30" rx="4" fill="#c8452f" />
+          <circle cx="26" cy="90" r="7" fill="#f4ead2" />
+          <rect x="17" y="104" width="18" height="26" rx="5" fill="#c8452f" />
+          <rect x="9" y="112" width="7" height="16" rx="3" fill="#24302a" />
+          <rect x="36" y="112" width="7" height="16" rx="3" fill="#24302a" />
+        </symbol>
+        <symbol id={id("tractor-top-empty")} viewBox="0 0 52 132">
+          <rect x="0" y="40" width="7" height="22" rx="2" fill="#24302a" />
+          <rect x="45" y="40" width="7" height="22" rx="2" fill="#24302a" />
+          <rect x="5" y="2" width="42" height="68" rx="5" fill="#8a5a32" />
+          <rect x="9" y="6" width="34" height="60" rx="3" fill="#b08655" />
+          <path d="M9 22 H43 M9 38 H43 M9 54 H43" stroke="#8a5a32" strokeWidth="2" />
+          <path d="M26 70 V80" stroke="#24302a" strokeWidth="4" />
+          <rect x="1" y="80" width="11" height="28" rx="4" fill="#24302a" />
+          <rect x="40" y="80" width="11" height="28" rx="4" fill="#24302a" />
+          <rect x="12" y="78" width="28" height="30" rx="4" fill="#c8452f" />
+          <circle cx="26" cy="90" r="7" fill="#f4ead2" />
+          <rect x="17" y="104" width="18" height="26" rx="5" fill="#c8452f" />
+          <rect x="9" y="112" width="7" height="16" rx="3" fill="#24302a" />
+          <rect x="36" y="112" width="7" height="16" rx="3" fill="#24302a" />
+        </symbol>
+        <symbol id={id("farm-tractor")} viewBox="0 0 130 56">
+          <rect x="1" y="22" width="52" height="20" rx="3" fill="#8a5a32" />
+          <path d="M3 22 L9 10 L46 8 L52 22 Z" fill="#7da53a" />
+          <path d="M10 18 L46 12 M9 21 L50 17" stroke="#4d7524" strokeWidth="2" />
+          <circle cx="18" cy="45" r="9" fill="#24302a" />
+          <circle cx="18" cy="45" r="3" fill="#e7b04a" />
+          <circle cx="40" cy="45" r="9" fill="#24302a" />
+          <circle cx="40" cy="45" r="3" fill="#e7b04a" />
+          <path d="M52 37 H70" stroke="#24302a" strokeWidth="3" />
+          <path d="M68 5 H97 V9 H68 Z" fill="#a8321f" />
+          <path d="M71 9 V30 M93 9 L97 28" stroke="#24302a" strokeWidth="3" fill="none" />
+          <circle cx="82" cy="17" r="5" fill="#8a5a32" />
+          <path d="M76 31 C76 20 88 20 88 31 Z" fill="#2f6f9f" />
+          <path d="M92 25 H124 Q129 25 129 31 V40 H88 Z" fill="#c8452f" />
+          <path d="M112 25 V10" stroke="#24302a" strokeWidth="4" />
+          <circle cx="80" cy="39" r="16" fill="#24302a" />
+          <circle cx="80" cy="39" r="7" fill="#e7b04a" />
+          <circle cx="118" cy="45" r="10" fill="#24302a" />
+          <circle cx="118" cy="45" r="4" fill="#e7b04a" />
+        </symbol>
+        <symbol id={id("farm-tractor-empty")} viewBox="0 0 130 56">
+          <rect x="1" y="22" width="52" height="20" rx="3" fill="#8a5a32" />
+          <rect x="3" y="22" width="48" height="3" fill="#5f3a20" />
+          <circle cx="18" cy="45" r="9" fill="#24302a" />
+          <circle cx="18" cy="45" r="3" fill="#e7b04a" />
+          <circle cx="40" cy="45" r="9" fill="#24302a" />
+          <circle cx="40" cy="45" r="3" fill="#e7b04a" />
+          <path d="M52 37 H70" stroke="#24302a" strokeWidth="3" />
+          <path d="M68 5 H97 V9 H68 Z" fill="#a8321f" />
+          <path d="M71 9 V30 M93 9 L97 28" stroke="#24302a" strokeWidth="3" fill="none" />
+          <circle cx="82" cy="17" r="5" fill="#8a5a32" />
+          <path d="M76 31 C76 20 88 20 88 31 Z" fill="#2f6f9f" />
+          <path d="M92 25 H124 Q129 25 129 31 V40 H88 Z" fill="#c8452f" />
+          <path d="M112 25 V10" stroke="#24302a" strokeWidth="4" />
+          <circle cx="80" cy="39" r="16" fill="#24302a" />
+          <circle cx="80" cy="39" r="7" fill="#e7b04a" />
+          <circle cx="118" cy="45" r="10" fill="#24302a" />
+          <circle cx="118" cy="45" r="4" fill="#e7b04a" />
+        </symbol>
+        <symbol id={id("lorry-top")} viewBox="0 0 52 132">
+          <rect x="0" y="14" width="7" height="22" rx="2" fill="#24302a" />
+          <rect x="45" y="14" width="7" height="22" rx="2" fill="#24302a" />
+          <rect x="0" y="40" width="7" height="22" rx="2" fill="#24302a" />
+          <rect x="45" y="40" width="7" height="22" rx="2" fill="#24302a" />
+          <rect x="3" y="2" width="46" height="90" rx="4" fill="#5f3a20" />
+          <rect x="7" y="6" width="38" height="82" rx="3" fill="#a9c45a" />
+          <path d="M12 7 V87 M19 10 V84 M26 6 V88 M33 9 V85 M40 7 V87" stroke="#55802a" strokeWidth="3" />
+          <path d="M7 28 H45 M7 62 H45" stroke="#6b4424" strokeWidth="3" />
+          <rect x="1" y="100" width="6" height="20" rx="2" fill="#24302a" />
+          <rect x="45" y="100" width="6" height="20" rx="2" fill="#24302a" />
+          <rect x="5" y="95" width="42" height="35" rx="8" fill="#d9962a" />
+          <path d="M10 115 H42 L39 124 H13 Z" fill="#d6ebee" />
+          <rect x="14" y="100" width="24" height="9" rx="3" fill="#f2b84b" />
+        </symbol>
+        <symbol id={id("bundle")} viewBox="0 0 52 70">
           <path
-            d={`M${x} ${y} C${x + 1} ${y - h / 2} ${x - 1} ${y - h * 0.8} ${x + 1} ${y - h}`}
-            stroke={`url(#${uid}-stalk)`}
-            strokeWidth="2.2"
-            fill="none"
+            d="M10 4 L22 64 M26 2 L32 66 M42 6 L30 60"
+            stroke="#9cc653"
+            strokeWidth="6"
             strokeLinecap="round"
+            fill="none"
           />
-          <path d={`M${x} ${y - h * 0.45} q-9 -5 -12 -15`} stroke="#58b947" strokeWidth="1.6" fill="none" strokeLinecap="round" />
-          <path d={`M${x} ${y - h * 0.65} q9 -5 11 -14`} stroke="#7ccf5a" strokeWidth="1.6" fill="none" strokeLinecap="round" />
-          <path d={`M${x} ${y - h * 0.28} q8 -2 11 -9`} stroke="#3f9e36" strokeWidth="1.4" fill="none" strokeLinecap="round" />
-        </g>,
-      );
-    }
-  }
-  return (
-    <svg width="116" height="104" viewBox="0 0 116 104">
-      <defs>
-        <linearGradient id={`${uid}-stalk`} x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0" stopColor="#2f7d2a" /><stop offset="1" stopColor="#9be06c" />
-        </linearGradient>
-        <linearGradient id={`${uid}-soilTop`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#a8683a" /><stop offset="1" stopColor="#7d4521" />
-        </linearGradient>
+          <path
+            d="M12 24 L20 22 M17 46 L25 44 M25 22 L33 21 M28 46 L36 45 M34 24 L42 26"
+            stroke="#4d7524"
+            strokeWidth="2.5"
+          />
+        </symbol>
       </defs>
-      <ellipse cx="58" cy="96" rx="48" ry="6" fill="#0b1f5c" opacity=".08" />
-      <path d="M8 64 58 40 108 64 58 88z" fill={`url(#${uid}-soilTop)`} />
-      <path d="M8 64v10l50 24V88z" fill="#6b3818" />
-      <path d="M108 64v10L58 98V88z" fill="#4f2911" />
-      {[0, 1, 2, 3, 4].map((i) => (
-        <path key={i} d={`M${18 + i * 8} ${69 + i * 4.4 - 4} l46 -22`} stroke="#5e3217" strokeWidth="1" opacity=".55" />
-      ))}
-      {stalks}
     </svg>
   );
 }
 
-const CentersIcon = ({ uid }) => (
-  <svg width="118" height="104" viewBox="0 0 118 104">
-    <defs>
-      <linearGradient id={`${uid}-roofL`} x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#6fd46a" /><stop offset="1" stopColor="#3fae47" />
-      </linearGradient>
-      <linearGradient id={`${uid}-wallL`} x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#f1f4f9" /><stop offset="1" stopColor="#d7deea" />
-      </linearGradient>
-    </defs>
-    <ellipse cx="60" cy="96" rx="50" ry="6" fill="#0b1f5c" opacity=".08" />
-    <path d="M16 42 56 62v28L16 70z" fill={`url(#${uid}-wallL)`} />
-    <path d="M56 62 100 40v28L56 90z" fill="#c6cfdd" />
-    <path d="M12 40 54 18 104 38 58 62z" fill={`url(#${uid}-roofL)`} />
-    <path d="M12 40 58 62v5L12 45z" fill="#2f8f3a" />
-    <path d="M58 62 104 38v5L58 67z" fill="#277a31" />
-    <path d="M24 56 42 65v19L24 75z" fill="#8e9bb3" />
-    {[0, 1, 2, 3].map((i) => (
-      <path key={i} d={`M24 ${59 + i * 4} 42 ${68 + i * 4}`} stroke="#7a879f" strokeWidth=".8" />
-    ))}
-    <g transform="translate(52 66)">
-      <path d="M0 10 34 -6 50 2 16 18z" fill="#e53935" />
-      <path d="M0 10v9l16 8v-9z" fill="#b71c1c" />
-      <path d="M16 18 50 2v9L16 27z" fill="#d32f2f" />
-      {[0, 1, 2, 3, 4].map((i) => (
-        <path key={i} d={`M${3 + i * 6} ${7 - i * 3} l14 7`} stroke="#8bc34a" strokeWidth="2.4" strokeLinecap="round" />
-      ))}
-      <path d="M38 8 50 2 58 6v9l-12 6z" fill="#f4c430" />
-      <path d="M46 14l10-5" stroke="#2c3e50" strokeWidth="2" />
-      <circle cx="10" cy="25" r="3.6" fill="#2b2f36" /><circle cx="44" cy="19" r="3.6" fill="#2b2f36" />
-    </g>
-    <path d="M4 82 18 89 28 84 14 77z" fill="#e9b44c" />
-    <path d="M4 82v4l14 7v-4z" fill="#c58c28" />
-  </svg>
-);
-
-const BoomGate = () => (
-  <svg width="70" height="46" viewBox="0 0 70 46">
-    <ellipse cx="14" cy="42" rx="12" ry="3" fill="#0b1f5c" opacity=".1" />
-    <rect x="6" y="14" width="14" height="28" rx="2" fill="#f4b740" />
-    <rect x="6" y="22" width="14" height="5" fill="#2b2f36" />
-    <rect x="6" y="32" width="14" height="5" fill="#2b2f36" />
-    <rect x="16" y="15" width="52" height="6" rx="3" fill="#fff" stroke="#c9ced8" />
-    {[0, 1, 2, 3, 4].map((i) => (
-      <rect key={i} x={22 + i * 9} y="15" width="5" height="6" fill="#e53935" />
-    ))}
-    <circle cx="13" cy="18" r="3" fill="#2b2f36" />
-  </svg>
-);
-
-const CaneCarrier = ({ uid, h = 372 }) => {
-  const slats = Math.floor(h / 18);
+function Mover({ box, svg, symbol, viewBox, animation }) {
   return (
-    <svg width="44" height={h} viewBox={`0 0 44 ${h}`}>
-      <defs>
-        <linearGradient id={`${uid}-rail`} x1="0" x2="1">
-          <stop offset="0" stopColor="#8794a8" /><stop offset=".5" stopColor="#d6dce6" /><stop offset="1" stopColor="#7a879c" />
-        </linearGradient>
-        <linearGradient id={`${uid}-bed`} x1="0" x2="1">
-          <stop offset="0" stopColor="#1f2a3a" /><stop offset=".5" stopColor="#2e3b50" /><stop offset="1" stopColor="#1f2a3a" />
-        </linearGradient>
-      </defs>
-      <rect x="6" y="0" width="32" height={h} rx="6" fill={`url(#${uid}-bed)`} />
-      <g className="ctc-carrier">
-        {Array.from({ length: slats + 2 }).map((_, i) => (
-          <g key={i} transform={`translate(0 ${i * 18 - 18})`}>
-            <rect x="8" y="0" width="28" height="2" fill="#4b5a72" />
-            {i % 2 === 0 && (
-              <>
-                <path d="M12 7 l20 4" stroke="#9ccc65" strokeWidth="2.6" strokeLinecap="round" />
-                <path d="M13 12 l18 3" stroke="#c5e1a5" strokeWidth="2.2" strokeLinecap="round" />
-              </>
-            )}
-          </g>
-        ))}
-      </g>
-      <rect x="2" y="0" width="5" height={h} rx="2.5" fill={`url(#${uid}-rail)`} />
-      <rect x="37" y="0" width="5" height={h} rx="2.5" fill={`url(#${uid}-rail)`} />
+    <div className={`absolute overflow-hidden ${box}`}>
+      <svg aria-hidden="true" {...svg} viewBox={viewBox} className={`absolute ${animation} motion-reduce:animate-none`}>
+        <use href={symbol} width={viewBox.split(" ")[2]} height={viewBox.split(" ")[3]} />
     </svg>
-  );
-};
-
-const MillRollers = ({ uid }) => {
-  const Roller = ({ cx, cy, r }) => (
-    <g>
-      <circle cx={cx} cy={cy} r={r} fill={`url(#${uid}-steel)`} stroke="#4b5a72" strokeWidth="1" />
-      <g className="ctc-spin" style={{ transformOrigin: `${cx}px ${cy}px` }}>
-        {Array.from({ length: 10 }).map((_, i) => (
-          <line
-            key={i}
-            x1={cx}
-            y1={cy - r + 2}
-            x2={cx}
-            y2={cy - r + 6}
-            stroke="#5d6b80"
-            strokeWidth="1.4"
-            transform={`rotate(${i * 36} ${cx} ${cy})`}
-          />
-        ))}
-      </g>
-      <circle cx={cx} cy={cy} r={r * 0.3} fill="#2b3648" />
-    </g>
-  );
-  return (
-    <svg width="66" height="72" viewBox="0 0 66 72">
-      <defs>
-        <radialGradient id={`${uid}-steel`} cx=".35" cy=".35" r=".8">
-          <stop offset="0" stopColor="#f1f4f8" /><stop offset=".6" stopColor="#a9b4c4" /><stop offset="1" stopColor="#6c7a90" />
-        </radialGradient>
-      </defs>
-      <rect x="4" y="54" width="58" height="10" rx="3" fill={C.navy} />
-      <rect x="10" y="64" width="46" height="5" rx="2" fill="#2f80ed" opacity=".6" />
-      <Roller cx={33} cy={17} r={14} />
-      <Roller cx={17} cy={41} r={13} />
-      <Roller cx={49} cy={41} r={13} />
-    </svg>
-  );
-};
-
-const YardParking = () => {
-  const bays = 9;
-  const parked = [0, 1, 3, 4, 5, 7, 8, 10, 11, 13, 15, 16];
-  return (
-    <svg width="236" height="150" viewBox="0 0 236 150">
-      {[0, 1].map((row) => (
-        <g key={row} transform={`translate(4 ${row * 78})`}>
-          <line x1="0" y1="0" x2="226" y2="0" stroke="#cdd6e3" strokeWidth="1.5" />
-          {Array.from({ length: bays + 1 }).map((_, i) => (
-            <line key={i} x1={i * 25.1} y1="0" x2={i * 25.1} y2="54" stroke="#cdd6e3" strokeWidth="1.5" />
-          ))}
-          {Array.from({ length: bays }).map((_, i) => (
-            parked.includes(row * bays + i) ? (
-              <g key={i} transform={`translate(${i * 25.1 + 5} 6)`}>
-                <rect x="0" y="0" width="15" height="34" rx="3" fill={(i + row) % 3 === 0 ? "#9ccc65" : "#c5d3e6"} />
-                <rect x="1.5" y="36" width="12" height="11" rx="3" fill={(i + row) % 4 === 0 ? "#e53935" : "#1c3d91"} />
-              </g>
-            ) : null
-          ))}
-        </g>
-      ))}
-    </svg>
-  );
-};
-
-const ROADS = [
-  "M163 186 H668",
-  "M105 277 V714 H668",
-];
-
-function Roads({ uid }) {
-  return (
-    <svg width="1400" height="790" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
-      <defs>
-        <linearGradient id={`${uid}-arrowG`} x1="0" x2="1">
-          <stop offset="0" stopColor="#7db4ff" /><stop offset="1" stopColor="#1f6fe0" />
-        </linearGradient>
-        <filter id={`${uid}-soft`} x="-20%" y="-50%" width="140%" height="200%">
-          <feDropShadow dx="0" dy="3" stdDeviation="3" floodColor="#1f6fe0" floodOpacity=".25" />
-        </filter>
-      </defs>
-      {ROADS.map((d, i) => (
-        <g key={i}>
-          <path d={d} stroke={C.road} strokeWidth="12" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-          <path d={d} stroke="#fff" strokeWidth="1.4" fill="none" strokeDasharray="6 7" />
-          {[0, 1, 2].map((k) => (
-            <g key={k}>
-              <rect x="-6" y="-3.5" width="12" height="7" rx="2.5" fill={k === 1 ? "#e53935" : C.navy2} stroke="#fff" strokeWidth="1">
-                <animateMotion dur={`${7 + i}s`} repeatCount="indefinite" rotate="auto" begin={`${-k * (7 + i) / 3}s`} path={d} />
-              </rect>
-            </g>
-          ))}
-        </g>
-      ))}
-      <g filter={`url(#${uid}-soft)`}>
-        <path d="M958 284h50v-10l22 17-22 17v-10h-50z" fill={`url(#${uid}-arrowG)`} />
-        <path d="M968 426h22v-8l16 13-16 13v-8h-22z" fill={`url(#${uid}-arrowG)`} />
-        <path d="M940 714h86v-10l24 17-24 17v-10h-86z" fill={`url(#${uid}-arrowG)`} />
-      </g>
-    </svg>
+    </div>
   );
 }
-
-const zoneStyle = {
-  background: "linear-gradient(180deg, #ffffff 0%, #f7f9fd 100%)",
-  border: `1px solid ${C.border}`,
-  borderRadius: 28,
-  boxShadow: SHADOW,
-};
 
 function Canvas({
   uid,
-  gateTable,
   farmTable,
   yardTable,
-  millTable,
   totalTrips,
   tripsDelta,
+  tripsPrior,
   transitDelta,
+  transitPrior,
   centerTrips,
   avgCenterWait,
   truckHolding,
   truckHoldDelta,
+  truckHoldPrior,
   avgYardWait,
   yardWaitDelta,
+  yardWaitPrior,
+  avgCenterYardWait,
+  centerYardWaitDelta,
+  centerYardWaitPrior,
+  centerYardVehicles,
   caneHolding,
   caneHoldDelta,
-  avgDongaWait,
-  dongaWaitDelta,
+  caneHoldPrior,
+  gateDonga,
+  gateDongaDelta,
+  gateDongaPrior,
+  centerDonga,
+  centerDongaDelta,
+  centerDongaPrior,
   compareLabel,
 }) {
+  const id = (name) => `${uid}-${name}`;
+  const ref = (name) => `#${id(name)}`;
+
   return (
     <div
-      className="ctc-canvas"
-      style={{
-        position: "relative",
-        width: CANVAS_W,
-        height: CANVAS_H,
-        fontFamily: FONT,
-        color: C.text,
-        overflow: "hidden",
-        backgroundColor: "#f4f6fa",
-        backgroundImage: "radial-gradient(#d7deea 1px, transparent 1px)",
-        backgroundSize: "18px 18px",
-      }}
+      className="relative w-[1960px] overflow-hidden bg-transparent text-left text-[16px] leading-[normal] text-[#14291f] [font-family:'Plus_Jakarta_Sans',sans-serif]"
+      style={{ height: CANVAS_H }}
     >
-      <Abs x={0} y={0} w={1400} h={80} style={{ background: "#fff", borderBottom: `1px solid ${C.border}` }} />
-      <Abs
-        x={16}
-        y={14}
-        w={1368}
-        h={52}
-        style={{
-          borderRadius: 14,
-          background: `linear-gradient(100deg, ${C.navy} 0%, ${C.navy2} 70%, #2a55b8 100%)`,
-          color: "#fff",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "0 28px",
-          fontSize: 20,
-          fontWeight: 600,
-          letterSpacing: ".01em",
-          boxShadow: "0 6px 18px rgba(11,31,92,.25)",
-        }}
+      <div className="absolute left-0 w-[1960px]" style={{ top: -CONTENT_SHIFT_Y, height: 960 }}>
+      <style>{KEYFRAMES}</style>
+      <Symbols id={id} />
+
+      {/* Collection center boundary (drawn under the roads so they run through it) */}
+      <div className="absolute left-[24px] top-[430px] box-border h-[520px] w-[616px] rounded-[22px] border border-[#e6d6ac] bg-[#fbf4e1]" />
+
+      {/* Roads */}
+      <svg aria-hidden="true" width="1960" height="960" viewBox="0 0 1960 960" className="absolute left-0 top-0">
+        <path d="M936 210 H99 M99 680 V872 H936" stroke="#d3bd92" strokeWidth="22" strokeLinejoin="round" fill="none" />
+        <path d="M99 210 V680" stroke="#d3bd92" strokeWidth="44" fill="none" />
+        <path d="M936 210 H99 M99 722 V872 H936" stroke="#fffaf0" strokeWidth="2" strokeDasharray="8 7" fill="none" />
+        <path d="M99 286 V640" stroke="#fffaf0" strokeWidth="2" strokeDasharray="8 7" fill="none" />
+      </svg>
+
+      {/* Farm to yard: tractors */}
+      <Mover
+        box="left-[168px] top-[176px] w-[758px] h-[40px]"
+        svg={{ width: 88, height: 38 }}
+        symbol={ref("farm-tractor")}
+        viewBox="0 0 130 56"
+        animation="left-[20px] top-0 animate-[c2c-drive-trolley_7.2s_linear_infinite]"
+      />
+      <Mover
+        box="left-[168px] top-[176px] w-[758px] h-[40px]"
+        svg={{ width: 88, height: 38 }}
+        symbol={ref("farm-tractor")}
+        viewBox="0 0 130 56"
+        animation="left-[20px] top-0 animate-[c2c-drive-trolley_7.2s_linear_-3.6s_infinite] motion-reduce:opacity-0"
+      />
+
+      {/* Farm <-> center: two lanes, gross & tare weighbridges sit right on the center boundary */}
+      <svg
+        role="img"
+        aria-label="Center weighbridges: tractors from the farm stop for gross weight, tractors going back to the farm stop for tare weight"
+        width="156"
+        height="366"
+        viewBox="0 0 156 366"
+        className="absolute left-[24px] top-[286px]"
       >
-        <span>Cut to Crush Process KPIs</span>
-        {compareLabel && (
-          <span style={{ fontSize: 12, fontWeight: 600, background: "rgba(255,255,255,0.18)", padding: "4px 14px", borderRadius: 20, border: "1px solid rgba(255,255,255,0.3)", display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ opacity: 0.85, fontWeight: 400 }}>Comparison:</span>
-            <strong>{compareLabel}</strong>
-          </span>
-        )}
-      </Abs>
+        <rect x="8" y="120" width="36" height="30" rx="3" fill="#fbf4e1" stroke="#8d7a55" strokeWidth="1.5" />
+        <rect x="8" y="120" width="36" height="9" rx="3" fill="#2f7d4a" />
+        <text x="26" y="164" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="#5a3b05">
+          Tare Wt
+        </text>
+        <rect x="53" y="114" width="22" height="60" fill="#6b7a70" stroke="#24302a" strokeWidth="1.5" />
+        <rect x="53" y="114" width="22" height="4" fill="#f2b84b" />
+        <rect x="53" y="170" width="22" height="4" fill="#f2b84b" />
+        <g className="animate-[c2c-up-weigh_12s_linear_-3s_infinite] motion-reduce:animate-none motion-reduce:[transform:translateY(118px)]">
+          <use href={ref("tractor-top-empty")} x="54" y="0" width="20" height="51" transform="rotate(180 64 25.5)" />
+        </g>
+        <g className="animate-[c2c-up-weigh_12s_linear_-9s_infinite] motion-reduce:animate-none motion-reduce:opacity-0">
+          <use href={ref("tractor-top-empty")} x="54" y="0" width="20" height="51" transform="rotate(180 64 25.5)" />
+        </g>
+        <g className="[transform-origin:48px_108px] animate-[c2c-boom_6s_ease-in-out_-3s_infinite] motion-reduce:animate-none">
+          <path d="M48 108 H74" stroke="#24302a" strokeWidth="7" strokeLinecap="round" />
+          <path d="M50 108 H73" stroke="#ffffff" strokeWidth="4" />
+          <path d="M54 108 H73" stroke="#c0271c" strokeWidth="4" strokeDasharray="5 4" />
+        </g>
+        <circle cx="48" cy="108" r="4" fill="#24302a" />
 
-      <Abs x={668} y={110} w={292} h={664} style={zoneStyle} />
-      <Abs x={1028} y={110} w={362} h={664} style={zoneStyle} />
+        <rect x="112" y="120" width="36" height="30" rx="3" fill="#fbf4e1" stroke="#8d7a55" strokeWidth="1.5" />
+        <rect x="112" y="120" width="36" height="9" rx="3" fill="#2f7d4a" />
+        <text x="130" y="164" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="#5a3b05">
+          Gross Wt
+        </text>
+        <rect x="75" y="114" width="22" height="60" fill="#6b7a70" stroke="#24302a" strokeWidth="1.5" />
+        <rect x="75" y="114" width="22" height="4" fill="#f2b84b" />
+        <rect x="75" y="170" width="22" height="4" fill="#f2b84b" />
+        <g className="animate-[c2c-down-weigh_12s_linear_infinite] motion-reduce:animate-none motion-reduce:[transform:translateY(118px)]">
+          <use href={ref("tractor-top")} x="76" y="0" width="20" height="51" />
+        </g>
+        <g className="animate-[c2c-down-weigh_12s_linear_-6s_infinite] motion-reduce:animate-none motion-reduce:opacity-0">
+          <use href={ref("tractor-top")} x="76" y="0" width="20" height="51" />
+        </g>
+        <g className="[transform-origin:102px_180px] animate-[c2c-boom-out_6s_ease-in-out_infinite] motion-reduce:animate-none">
+          <path d="M102 180 H76" stroke="#24302a" strokeWidth="7" strokeLinecap="round" />
+          <path d="M100 180 H77" stroke="#ffffff" strokeWidth="4" />
+          <path d="M96 180 H77" stroke="#c0271c" strokeWidth="4" strokeDasharray="5 4" />
+        </g>
+        <circle cx="102" cy="180" r="4" fill="#24302a" />
+      </svg>
 
-      <Roads uid={uid} />
-
-      <Abs x={46} y={126}><FarmIcon uid={uid} /></Abs>
-      <ZoneLabel x={53} y={246} w={100} solid={false}>Farm</ZoneLabel>
-
-      <Card x={235} y={100} w={333} h={dataTableHeight(gateTable.rows.length)}>
-        <DataTable data={gateTable} colWidths={[86, 64, 84, 76]} />
-      </Card>
-      <Tag x={612} y={167} w={78} h={38}>Gate<br />Vehicles</Tag>
-
-      <Card x={11} y={322} w={335} h={Math.min(166, dataTableHeight(farmTable.rows.length))} style={{ overflow: "auto" }}>
-        <DataTable data={farmTable} colWidths={[86, 66, 82, 78]} />
-      </Card>
-
-      <Kpi x={16} y={504} w={248} h={118} value={truckHolding} label="Truck Holding" delta={truckHoldDelta} compareLabel={compareLabel} size={34} accent={C.amber} />
-
-      <Abs x={46} y={654}><CentersIcon uid={uid} /></Abs>
-      <ZoneLabel x={59} y={756} w={92} solid={false}>Centers</ZoneLabel>
-      <Card
-        x={335}
-        y={649}
-        w={162}
-        h={130}
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          padding: "10px 14px",
-        }}
+      {/* Center to yard: trucks leave the center, stop at the gate, then drive on to the yard */}
+      <svg
+        aria-hidden="true"
+        width="88"
+        height="38"
+        viewBox="0 0 150 64"
+        style={CENTER_EXIT_PATH}
+        className="absolute left-0 top-0 animate-[c2c-center-exit_12s_linear_infinite] motion-reduce:animate-none motion-reduce:[offset-distance:661px]"
       >
-        <div
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 3,
-            background: `linear-gradient(90deg, #2563eb, ${C.navy2})`,
-          }}
-        />
-        <div>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 3 }}>
-            <span style={{ fontSize: 12, fontWeight: 600, color: C.sub, display: "flex", alignItems: "center", gap: 5 }}>
-              <TruckIco color="#2563eb" />
-              Total Trips
-            </span>
-            {tripsDelta != null && Number.isFinite(tripsDelta) && compareLabel && (
-              <span
-                style={{
-                  fontSize: 10,
-                  fontWeight: 700,
-                  color: tripsDelta >= 0 ? "#15803d" : "#b91c1c",
-                  background: tripsDelta >= 0 ? "rgba(34,197,94,0.12)" : "rgba(239,68,68,0.12)",
-                  padding: "1.5px 6px",
-                  borderRadius: 5,
-                }}
-              >
-                {tripsDelta > 0 ? `+${tripsDelta.toFixed(1)}%` : `${tripsDelta.toFixed(1)}%`}
-              </span>
-            )}
+        <use href={ref("lorry")} width="150" height="64" />
+      </svg>
+      <svg
+        aria-hidden="true"
+        width="88"
+        height="38"
+        viewBox="0 0 150 64"
+        style={CENTER_EXIT_PATH}
+        className="absolute left-0 top-0 animate-[c2c-center-exit_12s_linear_-6s_infinite] motion-reduce:animate-none motion-reduce:opacity-0"
+      >
+        <use href={ref("lorry")} width="150" height="64" />
+      </svg>
+      {/* Gate 2: loaded trucks leave the center for the yard */}
+      <svg
+        role="img"
+        aria-label="Gate 2: loaded trucks leave the center for the yard"
+        width="100"
+        height="100"
+        viewBox="0 0 100 100"
+        className="absolute left-[592px] top-[800px]"
+      >
+        <rect x="44" y="50" width="8" height="8" rx="1.5" fill="#f2b84b" stroke="#24302a" strokeWidth="1.5" />
+        <rect x="44" y="86" width="8" height="8" rx="1.5" fill="#f2b84b" stroke="#24302a" strokeWidth="1.5" />
+        <g className="[transform-origin:48px_56px] animate-[c2c-boom_6s_ease-in-out_infinite] motion-reduce:animate-none">
+          <path d="M48 56 V88" stroke="#24302a" strokeWidth="6" strokeLinecap="round" />
+          <path d="M48 58 V87" stroke="#ffffff" strokeWidth="3.5" />
+          <path d="M48 62 V87" stroke="#c0271c" strokeWidth="3.5" strokeDasharray="5 4" />
+        </g>
+        <circle cx="48" cy="56" r="3.5" fill="#24302a" />
+      </svg>
+
+      {/* Farm */}
+      <svg
+        role="img"
+        aria-label="Sugarcane farm"
+        width="150"
+        height="157"
+        viewBox="0 0 182 190"
+        className="absolute left-[24px] top-[100px]"
+      >
+        <path d="M12 138 L91 108 L170 138 L91 172 Z" fill="#9b6a3c" />
+        <path d="M12 138 L91 172 V184 L12 150 Z" fill="#75492a" />
+        <path d="M170 138 L91 172 V184 L170 150 Z" fill="#5f3a20" />
+        <use href={ref("cane")} x="52" y="40" width="36" height="86" />
+        <use href={ref("cane")} x="80" y="34" width="40" height="92" />
+        <use href={ref("cane")} x="30" y="56" width="36" height="82" />
+        <use href={ref("cane")} x="108" y="52" width="36" height="86" />
+        <use href={ref("cane")} x="64" y="52" width="40" height="94" />
+        <use href={ref("cane")} x="14" y="70" width="32" height="72" />
+        <use href={ref("cane")} x="128" y="68" width="32" height="74" />
+        <use href={ref("cane")} x="44" y="68" width="38" height="88" />
+        <use href={ref("cane")} x="92" y="66" width="38" height="90" />
+        <use href={ref("cane")} x="70" y="76" width="36" height="86" />
+      </svg>
+      <div className="absolute left-[49px] top-[256px] flex h-[30px] w-[100px] items-center justify-center rounded-[15px] bg-[#12372a] text-[14px] font-extrabold text-[#ffffff]">
+        Farm
           </div>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 4 }}>
-            <span style={{ fontSize: 26, fontWeight: 700, color: C.navy, letterSpacing: "-.02em", lineHeight: 1.1, ...NUM }}>
+
+      <div className="absolute left-[808px] top-[148px] box-border flex h-[22px] w-[100px] items-center justify-center rounded-[11px] border border-[#d9a437] bg-[#fbe3a6] text-[12px] font-extrabold text-[#5a3b05]">
+        Gate Vehicles
+      </div>
+
+      {/* Inside the center: farmer vehicle holding time, pointing at the farm road between Gate 1 and the center */}
+      <svg aria-hidden="true" width="72" height="16" viewBox="0 0 72 16" className="absolute left-[122px] top-[582px]">
+        <path d="M2 8 L11 3 V13 Z" fill="#12372a" />
+        <path d="M11 8 H66" stroke="#12372a" strokeWidth="2" strokeDasharray="4 3" />
+        <circle cx="66" cy="8" r="4" fill="#12372a" stroke="#ffffff" strokeWidth="1.5" />
+      </svg>
+      <section
+        aria-label="Center farmer vehicles"
+        className={`absolute left-[190px] top-[462px] z-[1] hover:z-[20] box-border w-[410px] px-[12px] pb-[10px] pt-[6px] ${CARD}`}
+      >
+        <DataTable
+          data={farmTable}
+          colTooltips={{ 3: "Katchha Token at Center to Gross Weighment at Center\n(Center farmer vehicles only)" }}
+        />
+      </section>
+
+      {/* Truck holding, above the road from the center to the yard */}
+      <section className="absolute left-[190px] top-[736px] z-[1] hover:z-[20] box-border flex h-[106px] w-[410px] flex-col items-center justify-center gap-[2px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] px-[18px] py-[8px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
+        <h2 className="m-0 flex items-center gap-[7px] text-[14px] font-bold text-[#55675c]">
+          <Clock size={16} color="#c0271c" />
+          Truck Holding at Center
+          <InfoTip text={"Gross Weighment at Center to Challan Issue at Center\n(Center trucks only)"} align="center" />
+        </h2>
+        <div className="flex items-baseline gap-[6px]">
+          <span className="text-[40px] font-extrabold leading-[46px] text-[#12372a] tabular-nums">{truckHolding}</span>
+          <span className="text-[15px] font-bold text-[#55675c]">hrs</span>
+        </div>
+        <Change
+          delta={truckHoldDelta}
+          compareLabel={compareLabel}
+          priorValue={truckHoldPrior}
+          suffix=" vs PY"
+          className="rounded-[11px] px-[11px] py-[4px] text-[12px] font-extrabold"
+        />
+      </section>
+
+      {/* Total trips and transit time */}
+      <section
+        className={`absolute left-[672px] top-[694px] z-[1] hover:z-[20] box-border h-[148px] w-[226px] border-t-4 border-t-[#2f7d4a] px-[16px] py-[10px] ${CARD}`}
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="m-0 flex items-center gap-[7px] text-[13px] font-bold text-[#55675c]">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2f7d4a" strokeWidth="2">
+              <path d="M3 6h11v10H3zM14 10h4l3 3v3h-7" />
+              <circle cx="7" cy="17.5" r="1.8" />
+              <circle cx="17" cy="17.5" r="1.8" />
+            </svg>
+              Total Trips
+          </h2>
+          <Change
+            delta={tripsDelta}
+            compareLabel={compareLabel}
+            priorValue={tripsPrior}
+            upIsGood
+            className="rounded-[10px] px-[9px] py-[3px] text-[12px] font-extrabold"
+          />
+          </div>
+        <div className="mt-[2px] flex items-baseline gap-[5px]">
+          <span className="text-[34px] font-extrabold leading-[40px] text-[#12372a] tabular-nums">
               {totalTrips != null ? intFmt(totalTrips) : intFmt(centerTrips)}
             </span>
-            <span style={{ fontSize: 11, fontWeight: 600, color: C.sub }}>trips</span>
+          <span className="text-[13px] font-bold text-[#55675c]">trips</span>
           </div>
-        </div>
-
-        <div style={{ borderTop: `1px solid ${C.border}`, paddingTop: 6, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div className="mt-[6px] flex items-center justify-between border-t border-t-[#dde5cf] pt-[7px]">
           <div>
-            <div style={{ fontSize: 10.5, fontWeight: 600, color: C.sub }}>Avg Transit Time</div>
-            <div style={{ fontSize: 14, fontWeight: 700, color: C.navy, ...NUM }}>
-              {avgCenterWait} <span style={{ fontSize: 10.5, fontWeight: 500, color: C.sub }}>hrs</span>
+            <div className="flex items-center gap-[4px] text-[12px] font-bold text-[#55675c]">
+              <span>Avg Transit Time</span>
+              <InfoTip text={"Challan Issue at Center to Katchha Token at Yard\n(Center trucks only)"} align="center" />
+        </div>
+            <div className="flex items-baseline gap-[4px]">
+              <span className="text-[20px] font-extrabold leading-[26px] text-[#12372a] tabular-nums">{avgCenterWait}</span>
+              <span className="text-[12px] font-bold text-[#55675c]">hrs</span>
             </div>
           </div>
-          {transitDelta != null && Number.isFinite(transitDelta) && compareLabel && (
-            <span
-              style={{
-                fontSize: 9.5,
-                fontWeight: 700,
-                color: transitDelta <= 0 ? "#15803d" : "#b91c1c",
-                background: transitDelta <= 0 ? "rgba(34,197,94,0.12)" : "rgba(239,68,68,0.12)",
-                padding: "1px 5px",
-                borderRadius: 4,
-              }}
-            >
-              {transitDelta > 0 ? `+${transitDelta.toFixed(1)}%` : `${transitDelta.toFixed(1)}%`}
-            </span>
-          )}
+          <Change
+            delta={transitDelta}
+            compareLabel={compareLabel}
+            priorValue={transitPrior}
+            className="rounded-[10px] px-[9px] py-[3px] text-[12px] font-extrabold"
+          />
         </div>
-      </Card>
-      <Tag x={612} y={695} w={78} h={38}>Center<br />Vehicles</Tag>
+      </section>
 
-      <ZoneLabel x={764} y={95} w={100}>Yard</ZoneLabel>
-      <Card x={682} y={150} w={264} h={Math.max(174, dataTableHeight(yardTable.rows.length))}>
-        <DataTable data={yardTable} colWidths={[86, 66, 88]} limit={8} />
-      </Card>
-      <Abs x={696} y={356} style={{ opacity: 0.5 }}><YardParking /></Abs>
-      <Abs x={700} y={530} w={228} h={1} style={{ background: C.border }} />
-      <Kpi x={704} y={582} w={220} h={142} value={avgYardWait} label="Waiting Time" delta={yardWaitDelta} compareLabel={compareLabel} size={50} />
-      <Abs x={1002} y={404}><BoomGate /></Abs>
+      {/* Collection center */}
+      <svg
+        role="img"
+        aria-label="Cane collection center"
+        width="130"
+        height="107"
+        viewBox="0 0 200 164"
+        className="absolute left-[34px] top-[626px]"
+      >
+        <ellipse cx="100" cy="144" rx="96" ry="16" fill="#cdbb8e" />
+        <path d="M34 66 H150 V140 H34 Z" fill="#f4ead2" />
+        <path d="M22 68 L92 24 L162 68 Z" fill="#2f7d4a" />
+        <path d="M22 68 H162" stroke="#1d5532" strokeWidth="5" />
+        <path d="M74 94 H112 V140 H74 Z" fill="#6b4424" />
+        <path d="M44 86 H64 V104 H44 Z M122 86 H140 V104 H122 Z" fill="#8fc3d6" />
+        <path d="M164 90 V142" stroke="#4a2f19" strokeWidth="4" />
+        <path d="M164 92 H192 L184 101 L192 110 H164 Z" fill="#f2b84b" />
+      </svg>
+      <h2 className="absolute left-[237px] top-[414px] m-0 flex h-[34px] w-[190px] items-center justify-center rounded-[17px] bg-[#12372a] text-[15px] font-extrabold text-[#ffffff]">
+        Collection Center
+      </h2>
+      <div className="absolute left-[726px] top-[892px] box-border flex h-[22px] w-[118px] items-center justify-center rounded-[11px] border border-[#d9a437] bg-[#fbe3a6] text-[12px] font-extrabold text-[#5a3b05]">
+        Center Vehicles
+      </div>
 
-      <ZoneLabel x={1139} y={95} w={140}>Mill Premise</ZoneLabel>
-      <Card x={1042} y={150} w={272} h={Math.max(174, dataTableHeight(millTable.rows.length))}>
-        <DataTable data={millTable} colWidths={[86, 64, 102]} limit={0.5} />
-      </Card>
-      <Abs x={1328} y={150}><CaneCarrier uid={uid} h={520} /></Abs>
-      <Abs x={1317} y={668}><MillRollers uid={uid} /></Abs>
+      {/* Yard */}
+      <div className="absolute left-[926px] top-[118px] box-border h-[832px] w-[460px] rounded-[22px] border border-[#e6d6ac] bg-[#fbf4e1]" />
+      <h2 className="absolute left-[1098px] top-[102px] m-0 flex h-[34px] w-[116px] items-center justify-center rounded-[17px] bg-[#12372a] text-[15px] font-extrabold text-[#ffffff]">
+        Yard
+      </h2>
+      <section
+        aria-label="Farmers vehicles waiting at yard"
+        className="absolute left-[938px] top-[148px] z-[1] hover:z-[20] box-border w-[436px] rounded-[14px] border border-[#e6dcc0] bg-[#ffffff] px-[10px] pb-[10px] pt-[8px] shadow-[0_8px_22px_rgba(18,55,42,0.09)]"
+      >
+        <h2 className="m-0 mb-[6px] px-[2px] text-[13px] font-extrabold leading-[16px] text-[#12372a]">
+          Farmers vehicles waiting at yard
+        </h2>
+        <DataTable
+          data={yardTable}
+          colTooltips={{ 3: "Katchha Token at Yard to Gross Weighment at Mill Gate\n(Gate vehicles only)" }}
+        />
+      </section>
 
-      <Kpi x={1060} y={548} w={238} h={106} value={caneHolding} label="Cane Holding Time" delta={caneHoldDelta} compareLabel={compareLabel} size={44} />
-      <Kpi x={1060} y={664} w={238} h={106} value={avgDongaWait} label="Time at Donga" delta={dongaWaitDelta} compareLabel={compareLabel} size={44} />
+      {/* Center trucks waiting at yard — no mode split */}
+      <section className="absolute left-[938px] top-[408px] z-[1] hover:z-[20] box-border flex h-[84px] w-[436px] items-center justify-between gap-[12px] rounded-[14px] border border-l-4 border-[#e6dcc0] border-l-[#2f7d4a] bg-[#ffffff] py-0 pl-[14px] pr-[12px] shadow-[0_8px_22px_rgba(18,55,42,0.09)]">
+          <div>
+          <h2 className="m-0 flex items-center gap-[6px] text-[12px] font-bold leading-[15px] text-[#55675c]">
+            <Clock size={13} color="#2f7d4a" />
+            Center Trucks Waiting at Yard
+            <InfoTip text={"Katchha Token at Yard to Gross weighment at mill gate\n(Center trucks only)\nVehicles = count of Purchy No."} align="left" />
+          </h2>
+          <div className="flex items-baseline gap-[4px]">
+            <span className="text-[28px] font-extrabold leading-[32px] text-[#12372a] tabular-nums">{avgCenterYardWait}</span>
+            <span className="text-[13px] font-bold text-[#55675c]">hrs</span>
+            </div>
+          <div className="mt-[2px] text-[12px] font-bold tabular-nums text-[#55675c]">
+            {centerYardVehicles} trucks
+          </div>
+        </div>
+        <Change
+          delta={centerYardWaitDelta}
+          compareLabel={compareLabel}
+          priorValue={centerYardWaitPrior}
+          suffix=" vs PY"
+          className="whitespace-nowrap rounded-[10px] px-[10px] py-[3px] text-[12px] font-extrabold"
+        />
+      </section>
+
+      {/* Tractors and trucks parked in the yard */}
+      <svg
+        role="img"
+        aria-label="Tractors and trucks parked in the yard"
+        width="436"
+        height="232"
+        viewBox="0 0 436 232"
+        className="absolute left-[938px] top-[504px]"
+      >
+        <rect x="0" y="0" width="436" height="232" rx="14" fill="#d9cba6" />
+        <g stroke="#fffaf0" strokeWidth="2.5" fill="none">
+          <path d="M8 8 V100 M78 8 V100 M148 8 V100 M218 8 V100 M288 8 V100 M358 8 V100 M428 8 V100" />
+          <path d="M8 132 V224 M78 132 V224 M148 132 V224 M218 132 V224 M288 132 V224 M358 132 V224 M428 132 V224" />
+          <path d="M14 116 H422" strokeDasharray="12 10" />
+        </g>
+        <use href={ref("tractor-top")} x="17" y="4" width="44" height="96" />
+        <use href={ref("lorry-top")} x="86" y="4" width="44" height="96" />
+        <use href={ref("tractor-top")} x="227" y="4" width="44" height="96" />
+        <use href={ref("lorry-top")} x="367" y="4" width="44" height="96" />
+        <use href={ref("lorry-top")} x="17" y="132" width="44" height="96" />
+        <use href={ref("tractor-top")} x="157" y="132" width="44" height="96" />
+        <use href={ref("lorry-top")} x="297" y="132" width="44" height="96" />
+        <use href={ref("tractor-top")} x="367" y="132" width="44" height="96" />
+      </svg>
+      <section className="absolute left-[1030px] top-[742px] z-[1] hover:z-[20] box-border flex h-[178px] w-[252px] flex-col items-center justify-center gap-[8px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] p-[18px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
+        <h2 className="m-0 flex items-center gap-[7px] text-[14px] font-bold text-[#55675c]">
+          <Clock size={16} color="#c0271c" />
+          Waiting Time
+          <InfoTip
+            text={"Vehicle-weighted avg of farmers vehicles + center trucks yard wait"}
+            align="center"
+          />
+        </h2>
+        <div className="flex items-baseline gap-[6px]">
+          <span className="text-[54px] font-extrabold leading-[62px] text-[#12372a] tabular-nums">{avgYardWait}</span>
+          <span className="text-[15px] font-bold text-[#55675c]">hrs</span>
+        </div>
+        <Change
+          delta={yardWaitDelta}
+          compareLabel={compareLabel}
+          priorValue={yardWaitPrior}
+          suffix=" vs PY"
+          className="rounded-[11px] px-[11px] py-[4px] text-[12px] font-extrabold"
+        />
+      </section>
+
+      {/* Mill premise */}
+      <div className="absolute left-[1516px] top-[118px] box-border h-[832px] w-[420px] rounded-[22px] border border-[#bfd6c4] bg-[#e6f0e6]" />
+      <h2 className="absolute left-[1646px] top-[102px] m-0 flex h-[34px] w-[160px] items-center justify-center rounded-[17px] bg-[#12372a] text-[15px] font-extrabold text-[#ffffff]">
+        Mill Premise
+      </h2>
+
+      {/* Time at Donga */}
+      <section className="absolute left-[1534px] top-[150px] z-[1] hover:z-[20] box-border flex h-[250px] w-[306px] flex-col rounded-[18px] border border-t-[5px] border-[#cfe0d2] border-t-[#2f7d4a] bg-[#ffffff] px-[20px] pb-[8px] pt-[18px] shadow-[0_10px_26px_rgba(18,55,42,0.1)]">
+        <h3 className="[margin:0_0_8px] flex items-center gap-[9px] text-[19px] font-extrabold text-[#12372a]">
+          <Clock size={21} color="#2f7d4a" />
+          Time at Donga
+        </h3>
+        <div className="flex flex-1 items-center justify-between gap-[8px]">
+          <div className="flex items-center gap-[6px] text-[14px] font-bold text-[#55675c]">
+            <span>Farmers vehicles</span>
+            <InfoTip text={"Gross weighment to tare weighment"} align="left" />
+          </div>
+          <div className="flex flex-col items-end gap-[2px]">
+            <div className="flex items-baseline gap-[6px]">
+              <span className="text-[52px] font-extrabold leading-[62px] text-[#12372a] tabular-nums">{gateDonga}</span>
+              <span className="text-[15px] font-bold text-[#55675c]">hrs</span>
+            </div>
+            <Change
+              delta={gateDongaDelta}
+              compareLabel={compareLabel}
+              priorValue={gateDongaPrior}
+              suffix=" vs PY"
+              className="rounded-[10px] px-[9px] py-[3px] text-[12px] font-extrabold"
+            />
+          </div>
+        </div>
+        <div className="flex flex-1 items-center justify-between gap-[8px] border-t border-t-[#cfe0d2]">
+          <div className="flex items-center gap-[6px] text-[14px] font-bold text-[#55675c]">
+            <span>Center trucks</span>
+            <InfoTip text={"Gross weighment to tare weighment"} align="left" />
+          </div>
+          <div className="flex flex-col items-end gap-[2px]">
+            <div className="flex items-baseline gap-[6px]">
+              <span className="text-[52px] font-extrabold leading-[62px] text-[#12372a] tabular-nums">{centerDonga}</span>
+              <span className="text-[15px] font-bold text-[#55675c]">hrs</span>
+            </div>
+            <Change
+              delta={centerDongaDelta}
+              compareLabel={compareLabel}
+              priorValue={centerDongaPrior}
+              suffix=" vs PY"
+              className="rounded-[10px] px-[9px] py-[3px] text-[12px] font-extrabold"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Weighment gate and weighbridge */}
+      <svg
+        role="img"
+        aria-label="Weighment gate: loaded trucks and tractors coming in stop on the gross weighbridge; empty vehicles coming out of the mill stop on the tare weighbridge; the barrier lifts after each weighment"
+        width="458"
+        height="252"
+        viewBox="-78 0 458 252"
+        className="absolute left-[1386px] top-[412px]"
+      >
+        {/* Two-lane road from the yard edge: far lane goes out of the mill, near lane comes in */}
+        <rect x="-78" y="176" width="458" height="76" fill="#d3bd92" />
+        <path d="M-78 214 H380" stroke="#fffaf0" strokeWidth="2" strokeDasharray="8 7" />
+
+        <rect x="62" y="34" width="14" height="142" fill="#f4ead2" stroke="#8d7a55" strokeWidth="2" />
+        <rect x="350" y="34" width="14" height="142" fill="#f4ead2" stroke="#8d7a55" strokeWidth="2" />
+        <rect x="58" y="166" width="22" height="12" fill="#6b4424" />
+        <rect x="346" y="166" width="22" height="12" fill="#6b4424" />
+        <rect x="50" y="8" width="326" height="38" rx="8" fill="#12372a" />
+        <path d="M58 46 H368" stroke="#f2b84b" strokeWidth="4" />
+
+        {/* Signal for incoming (left) and outgoing (right) vehicles */}
+        <rect x="96" y="46" width="4" height="10" fill="#34443b" />
+        <rect x="87" y="54" width="22" height="42" rx="6" fill="#24302a" />
+        <circle
+          cx="98"
+          cy="65"
+          r="7"
+          fill="#e03a2c"
+          className="animate-[c2c-stop-light_6s_linear_infinite] motion-reduce:animate-none"
+        />
+        <circle
+          cx="98"
+          cy="84"
+          r="7"
+          fill="#3a4a41"
+          className="animate-[c2c-go-light_6s_linear_infinite] motion-reduce:animate-none"
+        />
+        <rect x="324" y="46" width="4" height="10" fill="#34443b" />
+        <rect x="315" y="54" width="22" height="42" rx="6" fill="#24302a" />
+        <circle
+          cx="326"
+          cy="65"
+          r="7"
+          fill="#e03a2c"
+          className="animate-[c2c-stop-light_6s_linear_-3s_infinite] motion-reduce:animate-none"
+        />
+        <circle
+          cx="326"
+          cy="84"
+          r="7"
+          fill="#3a4a41"
+          className="animate-[c2c-go-light_6s_linear_-3s_infinite] motion-reduce:animate-none"
+        />
+
+        <rect x="140" y="82" width="124" height="94" fill="#fbf4e1" stroke="#8d7a55" strokeWidth="2" />
+        <path d="M130 84 L146 62 H258 L274 84 Z" fill="#2f7d4a" />
+        <rect x="154" y="96" width="62" height="44" rx="3" fill="#bfe0ea" stroke="#34443b" strokeWidth="3" />
+        <circle cx="174" cy="115" r="8" fill="#8a5a32" />
+        <path d="M160 138 C160 120 188 120 188 138 Z" fill="#2f6f9f" />
+        <rect x="192" y="112" width="18" height="14" rx="2" fill="#24302a" />
+        <path d="M201 126 V132 M194 133 H208" stroke="#24302a" strokeWidth="2" />
+        <rect x="226" y="96" width="28" height="80" fill="#8a5a32" />
+        <circle cx="231" cy="138" r="2.5" fill="#f2b84b" />
+
+        {/* Far lane: tare weighbridge for empty vehicles leaving the mill */}
+        <rect x="120" y="196" width="156" height="10" rx="2" fill="#6b7a70" stroke="#24302a" strokeWidth="2" />
+        <path d="M126 201 H270" stroke="#cfd8d2" strokeWidth="3" strokeDasharray="3 6" />
+        <path d="M110 206 L120 196 V206 Z M286 206 L276 196 V206 Z" fill="#34443b" />
+        <rect x="120" y="207" width="156" height="5" fill="#f2b84b" />
+        <path d="M120 209.5 H276" stroke="#24302a" strokeWidth="5" strokeDasharray="8 10" />
+        <text x="298" y="211" fontSize="10" fontWeight="800" letterSpacing="0.6" fill="#5a3b05">
+          ← TARE WT
+        </text>
+        <g className="animate-[c2c-weigh-out_12s_linear_-3s_infinite] motion-reduce:animate-none motion-reduce:[transform:translateX(133px)]">
+          <use href={ref("lorry-empty")} x="0" y="141" width="130" height="56" transform="matrix(-1 0 0 1 130 0)" />
+        </g>
+        <g className="animate-[c2c-weigh-out_12s_linear_-9s_infinite] motion-reduce:animate-none motion-reduce:opacity-0">
+          <use href={ref("farm-tractor-empty")} x="0" y="141" width="130" height="56" transform="matrix(-1 0 0 1 130 0)" />
+        </g>
+        <rect x="96" y="146" width="16" height="52" rx="3" fill="#f2b84b" stroke="#24302a" strokeWidth="2" />
+        <g className="[transform-origin:104px_156px] animate-[c2c-boom-out_6s_ease-in-out_-3s_infinite] motion-reduce:animate-none">
+          <path d="M104 156 H44" stroke="#24302a" strokeWidth="12" strokeLinecap="round" />
+          <path d="M102 156 H45" stroke="#ffffff" strokeWidth="8" />
+          <path d="M94 156 H45" stroke="#c0271c" strokeWidth="8" strokeDasharray="9 8" />
+        </g>
+        <circle cx="104" cy="156" r="6" fill="#24302a" />
+
+        {/* Near lane: gross weighbridge for loaded vehicles coming in */}
+        <rect x="104" y="234" width="156" height="10" rx="2" fill="#6b7a70" stroke="#24302a" strokeWidth="2" />
+        <path d="M110 239 H254" stroke="#cfd8d2" strokeWidth="3" strokeDasharray="3 6" />
+        <path d="M94 244 L104 234 V244 Z M270 244 L260 234 V244 Z" fill="#34443b" />
+        <rect x="104" y="245" width="156" height="5" fill="#f2b84b" />
+        <path d="M104 247.5 H260" stroke="#24302a" strokeWidth="5" strokeDasharray="8 10" />
+        <text x="6" y="231" fontSize="10" fontWeight="800" letterSpacing="0.6" fill="#5a3b05">
+          GROSS WT →
+        </text>
+        <g className="animate-[c2c-weigh_12s_linear_infinite] motion-reduce:animate-none motion-reduce:[transform:translateX(112px)]">
+          <use href={ref("lorry")} x="0" y="179" width="130" height="56" />
+        </g>
+        <g className="animate-[c2c-weigh_12s_linear_-6s_infinite] motion-reduce:animate-none motion-reduce:opacity-0">
+          <use href={ref("farm-tractor")} x="0" y="179" width="130" height="56" />
+        </g>
+        <rect x="272" y="184" width="16" height="52" rx="3" fill="#f2b84b" stroke="#24302a" strokeWidth="2" />
+        <g className="[transform-origin:280px_194px] animate-[c2c-boom_6s_ease-in-out_infinite] motion-reduce:animate-none">
+          <path d="M280 194 H346" stroke="#24302a" strokeWidth="12" strokeLinecap="round" />
+          <path d="M282 194 H345" stroke="#ffffff" strokeWidth="8" />
+          <path d="M290 194 H345" stroke="#c0271c" strokeWidth="8" strokeDasharray="9 8" />
+        </g>
+        <circle cx="280" cy="194" r="6" fill="#24302a" />
+      </svg>
+      <div className="absolute left-[1514px] top-[420px] flex h-[34px] w-[326px] items-center justify-center text-[15px] font-extrabold text-[#ffffff]">
+        Weighment Gate
+      </div>
+
+      {/* Cane holding time */}
+      <section className="absolute left-[1534px] top-[678px] z-[1] hover:z-[20] box-border flex h-[248px] w-[306px] flex-col items-center justify-center gap-[14px] rounded-[18px] border border-t-[5px] border-[#cfe0d2] border-t-[#c7851b] bg-[#ffffff] p-[24px] shadow-[0_10px_26px_rgba(18,55,42,0.1)]">
+        <h2 className="m-0 flex items-center gap-[9px] text-[19px] font-extrabold text-[#12372a]">
+          <Clock size={21} color="#a96c0c" />
+          Cane-weighted Holding Time
+          <InfoTip
+            title="Cane-weighted avg holding time (farmers vehicles + center trucks)"
+            lines={[
+              "Farmers holding: Katchha Token at Yard → Gross at mill gate",
+              "Center holding: Katchha Token at Center → Gross at mill gate",
+            ]}
+            align="right"
+          />
+        </h2>
+        <div className="flex items-baseline gap-[8px]">
+          <span className="text-[76px] font-extrabold leading-[90px] text-[#12372a] tabular-nums">{caneHolding}</span>
+          <span className="text-[18px] font-bold text-[#55675c]">hrs</span>
+        </div>
+        <Change
+          delta={caneHoldDelta}
+          compareLabel={compareLabel}
+          priorValue={caneHoldPrior}
+          suffix=" vs PY"
+          className="rounded-[16px] px-[16px] py-[6px] text-[15px] font-extrabold"
+        />
+      </section>
+
+      {/* Moving cane carrier and rotating mill rollers */}
+      <svg
+        role="img"
+        aria-label="Moving cane carrier feeding the mill rollers"
+        width="80"
+        height="782"
+        viewBox="0 0 80 782"
+        className="absolute left-[1848px] top-[148px]"
+      >
+        <rect x="6" y="14" width="68" height="672" rx="6" fill="#8d9b92" stroke="#34443b" strokeWidth="2" />
+        <svg x="14" y="22" width="52" height="656" viewBox="0 0 52 656">
+          <rect x="0" y="0" width="52" height="656" fill="#24302a" />
+          <g className="animate-[c2c-belt_2s_linear_infinite] motion-reduce:animate-none">
+            <path d="M26 -112 V660" stroke="#52665b" strokeWidth="52" strokeDasharray="5 23" />
+            <use href={ref("bundle")} y="-104" width="52" height="70" />
+            <use href={ref("bundle")} y="8" width="52" height="70" />
+            <use href={ref("bundle")} y="120" width="52" height="70" />
+            <use href={ref("bundle")} y="232" width="52" height="70" />
+            <use href={ref("bundle")} y="344" width="52" height="70" />
+            <use href={ref("bundle")} y="456" width="52" height="70" />
+            <use href={ref("bundle")} y="568" width="52" height="70" />
+          </g>
+        </svg>
+        <path d="M10 40 V660 M70 40 V660" stroke="#f4ead2" strokeWidth="3" strokeDasharray="2 54" strokeLinecap="round" />
+        <rect x="4" y="8" width="72" height="18" rx="9" fill="#34443b" />
+        <circle cx="14" cy="17" r="4" fill="#f2b84b" />
+        <circle cx="66" cy="17" r="4" fill="#f2b84b" />
+        <path d="M12 686 H68 L60 698 H20 Z" fill="#6b7a70" />
+        <g className="[transform-origin:40px_714px] animate-[c2c-spin_3s_linear_infinite] motion-reduce:animate-none">
+          <circle cx="40" cy="714" r="19" fill="#dfe6e2" stroke="#34443b" strokeWidth="5" strokeDasharray="6 3.95" />
+          <path d="M40 699 V729 M25 714 H55" stroke="#6b7a70" strokeWidth="3" />
+          <circle cx="40" cy="714" r="6" fill="#c7851b" />
+        </g>
+        <g className="[transform-origin:20px_748px] animate-[c2c-spin-back_3s_linear_infinite] motion-reduce:animate-none">
+          <circle cx="20" cy="748" r="16" fill="#dfe6e2" stroke="#34443b" strokeWidth="5" strokeDasharray="6 4.05" />
+          <path d="M20 736 V760 M8 748 H32" stroke="#6b7a70" strokeWidth="3" />
+          <circle cx="20" cy="748" r="5" fill="#c7851b" />
+        </g>
+        <g className="[transform-origin:60px_748px] animate-[c2c-spin-back_3s_linear_infinite] motion-reduce:animate-none">
+          <circle cx="60" cy="748" r="16" fill="#dfe6e2" stroke="#34443b" strokeWidth="5" strokeDasharray="6 4.05" />
+          <path d="M60 736 V760 M48 748 H72" stroke="#6b7a70" strokeWidth="3" />
+          <circle cx="60" cy="748" r="5" fill="#c7851b" />
+        </g>
+        <rect x="2" y="768" width="76" height="12" rx="3" fill="#12372a" />
+      </svg>
+      </div>
     </div>
   );
 }
 
+function priorHrsLabel(value) {
+  const formatted = hrs(value);
+  return formatted === "—" ? null : `${formatted} hrs`;
+}
+
+function priorTripsLabel(value) {
+  const formatted = intFmt(value);
+  return formatted === "—" ? null : `${formatted} trips`;
+}
+
 function ProcurementCutToCrushScene({
-  gateRows = [],
   centerVehRows = [],
   totalTrips,
   tripsDelta,
+  priorTrips,
   transitDelta,
+  priorTransit,
   centerTrips,
   avgCenterWait,
   truckHolding,
   truckHoldDelta,
+  priorTruckHolding,
   yardRows = [],
   avgYardWait,
   yardWaitDelta,
+  priorYardWait,
+  avgCenterYardWait,
+  centerYardWaitDelta,
+  priorCenterYardWait,
+  centerYardVehicles,
   caneHolding,
   caneHoldDelta,
+  priorCaneHolding,
   avgDongaWait,
-  dongaWaitDelta,
-  millRows = [],
+  gateDonga,
+  gateDongaDelta,
+  priorGateDonga,
+  centerDongaDelta,
+  priorCenterDonga,
   compareLabel,
   className = "",
 }) {
@@ -743,21 +1046,13 @@ function ProcurementCutToCrushScene({
   const [scale, setScale] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const gateTable = useMemo(
-    () => splitTable(gateRows, ["Mode", "Vehicles", "Cane (Q)", "Time (Hrs)"], ["mode", "veh", "cane", "time"]),
-    [gateRows],
-  );
   const farmTable = useMemo(
-    () => splitTable(centerVehRows, ["Mode", "Vehicles", "Cane (Q)", "Time (Hrs)"], ["mode", "veh", "cane", "time"]),
+    () => splitTable(centerVehRows, ["Mode", "Vehicles", "Cane (Q)", "Farmer Vehicle\nHolding Time (Hrs)"], ["mode", "veh", "cane", "time"]),
     [centerVehRows],
   );
   const yardTable = useMemo(
-    () => splitTable(yardRows, ["Mode", "Avg Time", "Dev. (>8H)"], ["mode", "avg", "dev"]),
+    () => splitTable(yardRows, ["Mode", "Vehicles", "Cane (Q)", "Avg Time", "Dev. (>8H)"], ["mode", "veh", "cane", "avg", "dev"]),
     [yardRows],
-  );
-  const millTable = useMemo(
-    () => splitTable(millRows, ["Mode", "Avg Time", "Dev (>0.5H)"], ["mode", "avg", "dev"]),
-    [millRows],
   );
 
   useEffect(() => {
@@ -794,20 +1089,12 @@ function ProcurementCutToCrushScene({
   return (
     <div
       ref={hostRef}
-      className={`relative flex h-full min-h-[420px] w-full items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-[#f4f6fa] ${className}`}
+      className={`relative flex h-full min-h-[420px] w-full justify-center overflow-hidden rounded-2xl border border-[#dde5cf] bg-[#f7f5ef]/45 pt-1 ${isFullscreen ? "items-center" : "items-start"} ${className}`}
     >
-      <style>{`
-        .ctc-canvas .ctc-trow { transition: background .15s; }
-        .ctc-canvas .ctc-trow:hover { background: #e7f0ff !important; }
-        .ctc-carrier { animation: ctc-carry 2.4s linear infinite; }
-        @keyframes ctc-carry { from { transform: translateY(0) } to { transform: translateY(36px) } }
-        .ctc-spin { animation: ctc-spin 3s linear infinite; }
-        @keyframes ctc-spin { to { transform: rotate(360deg) } }
-      `}</style>
       <button
         type="button"
         onClick={toggleFullscreen}
-        className="absolute right-3 top-3 z-20 rounded-xl border border-slate-200 bg-white/90 p-2 text-slate-600 shadow-sm backdrop-blur-md transition-colors hover:border-blue-400 hover:text-blue-700"
+        className="absolute right-3 top-3 z-20 rounded-xl border border-[#dde5cf] bg-white/90 p-2 text-[#12372a] shadow-sm backdrop-blur-md transition-colors hover:border-[#2f7d4a] hover:text-[#2f7d4a]"
         title={isFullscreen ? "Exit fullscreen" : "Expand fullscreen"}
         aria-label={isFullscreen ? "Exit fullscreen" : "Expand fullscreen"}
       >
@@ -817,23 +1104,34 @@ function ProcurementCutToCrushScene({
         <div style={{ transform: `scale(${scale})`, transformOrigin: "0 0" }}>
           <Canvas
             uid={uid}
-            gateTable={gateTable}
             farmTable={farmTable}
             yardTable={yardTable}
-            millTable={millTable}
             totalTrips={totalTrips}
             tripsDelta={tripsDelta}
+            tripsPrior={priorTripsLabel(priorTrips)}
             transitDelta={transitDelta}
+            transitPrior={priorHrsLabel(priorTransit)}
             centerTrips={intFmt(centerTrips)}
             avgCenterWait={hrs(avgCenterWait)}
             truckHolding={hrs(truckHolding)}
             truckHoldDelta={truckHoldDelta}
+            truckHoldPrior={priorHrsLabel(priorTruckHolding)}
             avgYardWait={hrs(avgYardWait)}
             yardWaitDelta={yardWaitDelta}
+            yardWaitPrior={priorHrsLabel(priorYardWait)}
+            avgCenterYardWait={hrs(avgCenterYardWait)}
+            centerYardWaitDelta={centerYardWaitDelta}
+            centerYardWaitPrior={priorHrsLabel(priorCenterYardWait)}
+            centerYardVehicles={intFmt(centerYardVehicles)}
             caneHolding={hrs(caneHolding)}
             caneHoldDelta={caneHoldDelta}
-            avgDongaWait={hrs(avgDongaWait)}
-            dongaWaitDelta={dongaWaitDelta}
+            caneHoldPrior={priorHrsLabel(priorCaneHolding)}
+            gateDonga={hrs(gateDonga)}
+            gateDongaDelta={gateDongaDelta}
+            gateDongaPrior={priorHrsLabel(priorGateDonga)}
+            centerDonga={hrs(avgDongaWait)}
+            centerDongaDelta={centerDongaDelta}
+            centerDongaPrior={priorHrsLabel(priorCenterDonga)}
             compareLabel={compareLabel}
           />
         </div>

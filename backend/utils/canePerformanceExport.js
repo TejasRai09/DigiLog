@@ -53,12 +53,34 @@ const GATE_FIELDS = [
     width: 14,
     calc: true,
   },
-  { header: 'Yard Holding (Hrs)', sql: 'yard_holding_time', type: 'num', width: 17, calc: true },
+  {
+    header: 'Yard Holding (Hrs)',
+    sql: `CASE
+      WHEN token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
+      THEN TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0
+    END`,
+    type: 'num',
+    width: 17,
+    calc: true,
+  },
   {
     header: 'Yard > 8 Hrs (1 = Yes)',
-    sql: 'CASE WHEN yard_holding_time > 8 THEN 1 ELSE 0 END',
+    sql: `CASE
+      WHEN token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
+        AND TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0 > 8
+      THEN 1 ELSE 0 END`,
     type: 'int',
     width: 19,
+    calc: true,
+  },
+  {
+    header: 'Cane Holding (Hrs)',
+    sql: `CASE
+      WHEN token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
+      THEN TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0
+    END`,
+    type: 'num',
+    width: 17,
     calc: true,
   },
   { header: 'Time at Donga (Hrs)', sql: 'unloading_time', type: 'num', width: 18, calc: true },
@@ -123,12 +145,35 @@ const CENTER_FIELDS = [
   { header: 'Truck Holding (Hrs)', sql: 'truck_holding_time_center', type: 'num', width: 18, calc: true },
   {
     header: 'Truck Holding for KPI (Hrs)',
-    sql: 'COALESCE(truck_holding_time_center, truck_holding_time_center_minutes / 60.0, holding_time_center)',
+    sql: `(SELECT MAX(m.truck_holding_time_center_minutes) / 60.0
+      FROM cnt_performance m
+      WHERE m.challan_no = cnt_performance.challan_no
+        AND m.challan_issue_time <=> cnt_performance.challan_issue_time
+        AND m.truck_holding_time_center_minutes IS NOT NULL)`,
     type: 'num',
     width: 24,
     calc: true,
   },
-  { header: 'Cane Holding (Hrs)', sql: 'cane_holding_time', type: 'num', width: 17, calc: true },
+  {
+    header: 'Cane Holding (Hrs)',
+    sql: `CASE
+      WHEN vehicle_arrival_center IS NOT NULL AND gate_weighment_time IS NOT NULL
+      THEN TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gate_weighment_time) / 60.0
+    END`,
+    type: 'num',
+    width: 17,
+    calc: true,
+  },
+  {
+    header: 'Farmer Vehicle Holding Time (Hrs)',
+    sql: `CASE
+      WHEN vehicle_arrival_center IS NOT NULL AND gross_weighment_centre IS NOT NULL
+      THEN TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gross_weighment_centre) / 60.0
+    END`,
+    type: 'num',
+    width: 32,
+    calc: true,
+  },
 ];
 
 /** Record sheets each dashboard tab aggregates. */
@@ -169,22 +214,23 @@ const AUDIT_GUIDE = {
   procurement: [
     ['Total Trips (Nos.)', C, 'Count of distinct CHALLAN'],
     ['Avg Transit Time (Hrs)', C, 'Average of Truck Transit (Hrs) = TravelHrCntYard / 60'],
-    ['Truck Holding (Hrs)', C, 'Average of Truck Holding for KPI (Hrs)'],
-    ['Waiting Time (Hrs)', C, 'Average of Yard Waiting (Hrs) = WaitingTimeYard / 60'],
+    ['Truck Holding (Hrs)', C, 'Average of the longest WaitingTimeCnt (Min) inside each CHALLAN, divided by 60. The longest value uses every row of that challan.'],
+    ['Waiting Time (Hrs)', `${C} / ${G}`, 'Sum of center Yard Waiting (Hrs) and gate hours from Tokendatetime to Grossdatetime, divided by the number of those rows. Blank clocks and negative gaps (Gross before Token, or Yard Waiting < 0) are left out.'],
     [
       'Cane Holding Time (Hrs)',
-      C,
-      'Sum of Cane Holding (Hrs) x Purchased Quantity (Qtl.) / Sum of Purchased Quantity (Qtl.), rows with Cane Holding only',
+      `${C} / ${G}`,
+      'Center hours = (TT_GRODATETIME − M_TokenDate_Time) / 60 weighted by Purchased Quantity (Qtl.). Gate hours = (Grossdatetime − Tokendatetime) / 60 weighted by Purchase_QTL (Qtls.). KPI = (center sum + gate sum) ÷ (center cane + gate cane). Blank clocks and negative gaps are left out.',
     ],
     ['Time at Donga (Hrs)', C, 'Average of Time at Donga (Hrs) = WaitingTimeDonga / 60'],
-    ['Gate Vehicles', G, 'Per SUP_MOD: row count, sum of Purchase_QTL (Qtls), average of Yard Holding (Hrs)'],
+    ['Gate Vehicles', G, 'Per SUP_MOD: row count, sum of Purchase_QTL (Qtls), Farmer Vehicle Holding Time (Hrs) = average of Yard Holding (Hrs)'],
     [
       'Center Vehicles / Center Holding',
       C,
-      'Per Mode Name of Transport: row count, sum of Purchased Quantity (Qtl.), average of Center Holding (Hrs)',
+      'Per Mode Name of Transport: row count, sum of Purchased Quantity (Qtl.), average of Farmer Vehicle Holding Time (Hrs). Center Holding still averages Center Holding (Hrs).',
     ],
-    ['Yard', G, 'Per SUP_MOD: average of Yard Holding (Hrs); Dev. = sum of Yard > 8 Hrs'],
-    ['Mill Premise', G, 'Per SUP_MOD: average of Time at Donga (Hrs); Dev. = sum of Donga > 0.5 Hrs'],
+    ['Yard', G, 'Per SUP_MOD: average of Yard Holding (Hrs) = (Grossdatetime − Tokendatetime) / 60; Dev. = sum of Yard > 8 Hrs'],
+    ['Time at Donga — Gate vehicles', G, 'Average of GrossToTare (Min) / 60 across all modes'],
+    ['Time at Donga — Center trucks', C, 'Average of WaitingTimeDonga (Min) / 60. WaitingTimeDonga is TT_GRODATETIME to TT_DATE.'],
     ['Total rows', `${G} / ${C}`, 'Vehicle-weighted average of the mode rows'],
   ],
   gate1: [
@@ -205,7 +251,7 @@ const AUDIT_GUIDE = {
       'Per SUP_MOD: row count, min / average / max of Yard Holding (Hrs), sum of Yard > 8 Hrs',
     ],
     ['Avg Yard Holding (Hrs)', G, 'Average of the per-mode averages above zero'],
-    ['Max Yard Holding (Hrs)', G, 'Max of Yard Holding (Hrs) = TokenToGross / 60'],
+    ['Max Yard Holding (Hrs)', G, 'Max of Yard Holding (Hrs) = (Grossdatetime − Tokendatetime) / 60'],
     ['Vehicles Exceeding >8 Hrs (Nos.)', G, 'Sum of Yard > 8 Hrs'],
     ['Average Yard Holding Time', G, 'Per m_date and SUP_MOD: average of Yard Holding (Hrs)'],
     ['Vehicles Exceeding Standard Holding Time', G, 'Per m_date and SUP_MOD: sum of Yard > 8 Hrs'],
