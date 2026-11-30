@@ -833,7 +833,7 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title="AVG MID BRIX %"
                     value={parseFloat(fieldStats?.avgMidBrix?.value ?? 19.46)}
-                    pyValue={parseFloat(fieldStats?.avgMidBrix?.pyValue ?? 0)}
+                    pyValue={fieldStats?.avgMidBrix?.pyValue != null ? Number(fieldStats.avgMidBrix.pyValue) : undefined}
                     unit="%"
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
@@ -847,7 +847,7 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title="AVERAGE MATURITY"
                     value={parseFloat(fieldStats?.avgMaturity?.value ?? 1.0)}
-                    pyValue={parseFloat(fieldStats?.avgMaturity?.pyValue ?? 0)}
+                    pyValue={fieldStats?.avgMaturity?.pyValue != null ? Number(fieldStats.avgMaturity.pyValue) : undefined}
                     unit="ratio"
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
@@ -861,7 +861,7 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title="TOTAL SAMPLES"
                     value={parseFloat(fieldStats?.totalSamples?.value ?? 2645)}
-                    pyValue={parseFloat(fieldStats?.totalSamples?.pyValue ?? 0)}
+                    pyValue={fieldStats?.totalSamples?.pyValue != null ? Number(fieldStats.totalSamples.pyValue) : undefined}
                     unit="samples"
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
@@ -875,7 +875,7 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title={`BOTTOM BRIX < ${fieldStats?.brixThreshold ?? 18}%`}
                     value={parseFloat(fieldStats?.pctBottomBrixLt18?.value ?? 17.0)}
-                    pyValue={parseFloat(fieldStats?.pctBottomBrixLt18?.pyValue ?? 0)}
+                    pyValue={fieldStats?.pctBottomBrixLt18?.pyValue != null ? Number(fieldStats.pctBottomBrixLt18.pyValue) : undefined}
                     unit="%"
                     inverseColor
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
@@ -1278,7 +1278,7 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title="TOTAL SAMPLES"
                     value={parseFloat(yardStats?.totalSamples?.value ?? 0)}
-                    pyValue={parseFloat(yardStats?.totalSamples?.pyValue ?? 0)}
+                    pyValue={yardStats?.totalSamples?.pyValue != null ? Number(yardStats.totalSamples.pyValue) : undefined}
                     unit="Lots"
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
@@ -1292,7 +1292,7 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title="AVG MIDDLE BRIX %"
                     value={parseFloat(yardStats?.avgBrix?.value ?? 0)}
-                    pyValue={parseFloat(yardStats?.avgBrix?.pyValue ?? 0)}
+                    pyValue={yardStats?.avgBrix?.pyValue != null ? Number(yardStats.avgBrix.pyValue) : undefined}
                     unit="%"
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
@@ -1306,7 +1306,7 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title={`MIDDLE BRIX > ${yardStats?.brixThreshold ?? 18}`}
                     value={parseFloat(yardStats?.pctBrixGt18?.value ?? 0)}
-                    pyValue={parseFloat(yardStats?.pctBrixGt18?.pyValue ?? 0)}
+                    pyValue={yardStats?.pctBrixGt18?.pyValue != null ? Number(yardStats.pctBrixGt18.pyValue) : undefined}
                     unit="%"
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
@@ -1320,7 +1320,7 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title="DISEASED CANE"
                     value={parseFloat(yardStats?.pctDiseased?.value ?? 0)}
-                    pyValue={parseFloat(yardStats?.pctDiseased?.pyValue ?? 0)}
+                    pyValue={yardStats?.pctDiseased?.pyValue != null ? Number(yardStats.pctDiseased.pyValue) : undefined}
                     unit="%"
                     inverseColor
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
@@ -1335,7 +1335,7 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title="STALE CANE"
                     value={parseFloat(yardStats?.pctStale?.value ?? 0)}
-                    pyValue={parseFloat(yardStats?.pctStale?.pyValue ?? 0)}
+                    pyValue={yardStats?.pctStale?.pyValue != null ? Number(yardStats.pctStale.pyValue) : undefined}
                     unit="%"
                     inverseColor
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
