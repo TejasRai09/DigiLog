@@ -234,7 +234,14 @@ function buildGate2(data) {
   return [
     kpiSection([
       { label: `Total Vehicles ${NOS}`, value: sumOf(gate, 'vehicles') },
-      { label: `Avg Yard Holding ${HRS}`, value: meanPositive(gate.map((row) => row.avgYardHrs)) },
+      {
+        label: `Avg Yard Holding ${HRS}`,
+        value: (() => {
+          const total = sumOf(gate, 'vehicles');
+          if (!total) return null;
+          return gate.reduce((sum, row) => sum + num(row.avgYardHrs) * num(row.vehicles), 0) / total;
+        })(),
+      },
       {
         label: `Max Yard Holding ${HRS}`,
         value: gate.length ? Math.max(...gate.map((row) => num(row.maxYardHrs))) : null,

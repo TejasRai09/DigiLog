@@ -1957,6 +1957,7 @@ export default function CanePerformanceDashboard(){
         return {
           cart18: modeCard(m => m === '18 QCART'),
           trolly36: modeCard(m => m === '36 QTROLLY'),
+          trolly45: modeCard(m => m === '45 QTROLLY'),
           trolly63: modeCard(m => m === '63 QTROLLY'),
           truck99: modeCard(m => m === '99 QTROLLY' || m === '99 QTRUCK')
         };
@@ -2574,6 +2575,19 @@ export default function CanePerformanceDashboard(){
               ],
             },
             {
+              key: "45",
+              title: "45 QTROLLY",
+              color: "#6366f1",
+              iconBg: "#e0e7ff",
+              rows: [
+                { label: "No. of Trollies", value: g2 ? n(g2.trolly45.trips).toLocaleString("en-IN") : "—" },
+                { label: "Min Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly45.minYardWait) : "—" },
+                { label: "Avg Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly45.avgYardWait) : "—" },
+                { label: "Max Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly45.maxYardWait) : "—" },
+                { label: "Exceeding Holding Time", value: g2 ? n((g2.trolly45.devGateYard || 0) + (g2.trolly45.devCenterYard || 0)).toLocaleString("en-IN") : "—" },
+              ],
+            },
+            {
               key: "63",
               title: "63 QTROLLY",
               color: "#f97316",
@@ -2601,30 +2615,28 @@ export default function CanePerformanceDashboard(){
             },
           ];
 
+          const gate2Modes = g2
+            ? [g2.cart18, g2.trolly36, g2.trolly45, g2.trolly63, g2.truck99]
+            : [];
+          // Same vehicle-weighted roll-up as Procurement Yard table Total (farmers Token→Gross).
+          const weightedYardAvg = (rows, avgKey, countKey) => {
+            const total = rows.reduce((s, r) => s + n(r[countKey]), 0);
+            if (!total) return null;
+            return rows.reduce((s, r) => s + n(r[avgKey]) * n(r[countKey]), 0) / total;
+          };
           const totalVeh = g2
-            ? n(g2.cart18.trips) + n(g2.trolly36.trips) + n(g2.trolly63.trips) + n(g2.truck99.trips)
+            ? gate2Modes.reduce((s, m) => s + n(m.trips), 0)
             : null;
-          const avgHold = g2
-            ? (() => {
-                const vals = [g2.cart18, g2.trolly36, g2.trolly63, g2.truck99]
-                  .map((m) => n(m.avgYardWait))
-                  .filter((v) => v > 0);
-                return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-              })()
-            : null;
+          const avgHold = g2 ? weightedYardAvg(gate2Modes, "avgYardWait", "trips") : null;
           const maxHold = g2
-            ? Math.max(n(g2.cart18.maxYardWait), n(g2.trolly36.maxYardWait), n(g2.trolly63.maxYardWait), n(g2.truck99.maxYardWait))
+            ? Math.max(...gate2Modes.map((m) => n(m.maxYardWait)))
             : null;
           const exceedTotal = g2
-            ? [g2.cart18, g2.trolly36, g2.trolly63, g2.truck99]
-                .reduce((s, m) => s + n(m.devGateYard) + n(m.devCenterYard), 0)
+            ? gate2Modes.reduce((s, m) => s + n(m.devGateYard) + n(m.devCenterYard), 0)
             : null;
           const pyYard = prior?.gateYard || [];
           const priorTotalVeh = pyYard.reduce((s, x) => s + n(x.vehicles), 0) || null;
-          const priorAvgHold = (() => {
-            const vals = pyYard.map((x) => n(x.avgYardHrs)).filter((v) => v > 0);
-            return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-          })();
+          const priorAvgHold = weightedYardAvg(pyYard, "avgYardHrs", "vehicles");
           const priorMaxHold = pyYard.length ? Math.max(...pyYard.map((x) => n(x.maxYardHrs))) : null;
           const priorExceed = pyYard.reduce((s, x) => s + n(x.devOver8H), 0);
 
@@ -2712,7 +2724,7 @@ export default function CanePerformanceDashboard(){
             </div>
 
             {/* Mode-wise soft cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
               {modes.map((m) => (
                 <Gate2ModeCard key={m.key} title={m.title} color={m.color} iconBg={m.iconBg} rows={m.rows} dm={dm} />
               ))}
