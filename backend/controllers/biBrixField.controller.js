@@ -134,7 +134,8 @@ function mkStats(currRow, prevRow, brixThreshold) {
     const isUp = lowerBetter
       ? (variance == null ? true : variance <= 0)
       : (change == null ? true : change >= 0);
-    return { value: curr || 0, change, variance, isUp };
+    const pyValue = hasCompare ? (parseFloat(prev) || 0) : null;
+    return { value: curr || 0, pyValue, change, variance, isUp };
   };
 
   return {
