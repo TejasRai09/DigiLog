@@ -406,7 +406,7 @@ const AUDIT_GUIDE = {
       G,
       'Per SUP_MOD: row count, min / average / max of Yard Holding (Hrs), sum of Yard > 8 Hrs',
     ],
-    ['Avg Yard Holding (Hrs)', G, 'Average of the per-mode averages above zero'],
+    ['Avg Yard Holding (Hrs)', G, 'Vehicle-weighted average of Yard Holding (Hrs) across modes (same as Procurement Yard Total)'],
     ['Max Yard Holding (Hrs)', G, 'Max of Yard Holding (Hrs) = (Grossdatetime/Gross weighment at mill gate (Farmers vehicles) − Tokendatetime/Token at Yard (Farmers vehicles)) / 60'],
     ['Vehicles Exceeding >8 Hrs (Nos.)', G, 'Sum of Yard > 8 Hrs'],
     ['Average Yard Holding Time', G, 'Per m_date and SUP_MOD: average of Yard Holding (Hrs)'],
