@@ -326,7 +326,7 @@ const TAB_USED_KEYS = {
   ],
   'vehicle-holding2': [
     'C.Name', 'Purchy No.',
-    'Tare Weighment @ Centre (Grower) (Date/Time) (6)',
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
     'M_TokenDate_Time',
   ],
   'truck-transit': [

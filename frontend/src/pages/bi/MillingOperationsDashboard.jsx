@@ -21,6 +21,7 @@ import {
 } from 'react-icons/md';
 import BiDashboardHeader from '../../components/bi/BiDashboardHeader';
 import { BiKeyMetricBox, BiFilterBarLayout, BiCurrentSeasonChip } from '../../components/bi/BiLayoutElements';
+import KpiSparklineTooltip from '../../components/bi/KpiSparklineTooltip';
 import {
   Area,
   AreaChart,
@@ -250,7 +251,7 @@ const KpiCard = ({
           <div className="relative h-14 w-full min-w-0 opacity-90 sm:-mb-2 sm:-mr-1 sm:ml-4 sm:h-16 sm:max-w-[55%] sm:flex-1 sm:min-w-[100px]">
             <ResponsiveContainer width="100%" height="100%">
               {chartType === 'area' ? (
-                <AreaChart data={chartData} margin={{ top: 5, right: 0, left: 0, bottom: 5 }}>
+                <AreaChart data={chartData} margin={{ top: 5, right: 4, left: 4, bottom: 5 }}>
                   <defs>
                     <linearGradient id={`mill-grad-${dataKey}`} x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor={chartColor} stopOpacity={0.4} />
@@ -258,25 +259,39 @@ const KpiCard = ({
                     </linearGradient>
                   </defs>
                   <YAxis domain={['dataMin', 'dataMax']} hide />
+                  <Tooltip
+                    content={<KpiSparklineTooltip isDarkMode={isDarkMode} unit={unit} />}
+                    cursor={{ stroke: chartColor, strokeWidth: 1, strokeDasharray: '4 4' }}
+                    wrapperStyle={{ zIndex: 100, outline: 'none' }}
+                  />
                   <Area
                     type="monotone"
                     dataKey={dataKey}
+                    name={title}
                     stroke={chartColor}
                     strokeWidth={2.5}
                     fill={`url(#mill-grad-${dataKey})`}
                     isAnimationActive={false}
+                    activeDot={{ r: 3.5, fill: chartColor, stroke: '#fff', strokeWidth: 1 }}
                   />
                 </AreaChart>
               ) : (
-                <LineChart data={chartData} margin={{ top: 5, right: 0, left: 0, bottom: 5 }}>
+                <LineChart data={chartData} margin={{ top: 5, right: 4, left: 4, bottom: 5 }}>
                   <YAxis domain={['dataMin', 'dataMax']} hide />
+                  <Tooltip
+                    content={<KpiSparklineTooltip isDarkMode={isDarkMode} unit={unit} />}
+                    cursor={{ stroke: chartColor, strokeWidth: 1, strokeDasharray: '4 4' }}
+                    wrapperStyle={{ zIndex: 100, outline: 'none' }}
+                  />
                   <Line
                     type="monotone"
                     dataKey={dataKey}
+                    name={title}
                     stroke={chartColor}
                     strokeWidth={2.5}
                     dot={false}
                     isAnimationActive={false}
+                    activeDot={{ r: 3.5, fill: chartColor, stroke: '#fff', strokeWidth: 1 }}
                   />
                 </LineChart>
               )}

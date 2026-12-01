@@ -1925,9 +1925,9 @@
       "element": "Table column",
       "name": "Holding Duration",
       "unit": "hours",
-      "description": "Per-entity average time; ranked ascending.",
-      "formula": "AVG(truck_holding_time_center) as holdingHrs GROUP BY center",
-      "source": "cnt_performance.truck_holding_time_center",
+      "description": "Per-center average of challan truck holding hours; ranked ascending in UI.",
+      "formula": "AVG(MAX(truck_holding_time_center_minutes)/60) per challan (challan_no + challan_issue_time), then AVG by center. WaitingTimeCnt = DATEDIFF(Gross Weighment @ Centre, Challan Issue Time, MINUTE).",
+      "source": "cnt_performance.truck_holding_time_center_minutes (WaitingTimeCnt)",
       "comparison": "No comparison."
     },
     {

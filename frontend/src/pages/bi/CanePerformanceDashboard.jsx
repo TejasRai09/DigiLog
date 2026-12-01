@@ -489,7 +489,7 @@ const LOGISTICS_CFG = {
     fastThreshold: 2.0,
     defaultSla: 3.0,
     slaMin: 1.5,
-    slaMax: 5.0,
+    slaMax: 3.0,
     slaStep: 0.1,
     maxScale: 6.0,
   },
@@ -510,7 +510,7 @@ const LOGISTICS_CFG = {
     fastThreshold: 2.0,
     defaultSla: 3.0,
     slaMin: 1.5,
-    slaMax: 6.0,
+    slaMax: 3.0,
     slaStep: 0.1,
     maxScale: 7.0,
   },
@@ -531,7 +531,7 @@ const LOGISTICS_CFG = {
     fastThreshold: 0.35,
     defaultSla: 0.5,
     slaMin: 0.2,
-    slaMax: 1.2,
+    slaMax: 3.0,
     slaStep: 0.05,
     maxScale: 1.5,
   },
@@ -583,43 +583,112 @@ const LogisticsSlaBar = ({ time, sla, fast, maxScale, dm }) => {
   );
 };
 
-const LogisticsRank = ({ rank }) => {
+const LogisticsRank = ({ rank, sequential = false }) => {
+  if (sequential) {
+    return (
+      <span className="w-6 h-6 rounded-lg bg-indigo-600 text-white font-black text-[11px] flex items-center justify-center shadow-sm">
+        {rank}
+      </span>
+    );
+  }
   if (rank === 1) return <span className="w-6 h-6 rounded-lg bg-amber-500 text-white font-black text-[11px] flex items-center justify-center shadow-sm">1</span>;
   if (rank === 2) return <span className="w-6 h-6 rounded-lg bg-slate-400 text-white font-black text-[11px] flex items-center justify-center shadow-sm">2</span>;
   if (rank === 3) return <span className="w-6 h-6 rounded-lg bg-amber-700 text-white font-black text-[11px] flex items-center justify-center shadow-sm">3</span>;
   return <span className="text-[11px] font-bold text-slate-400 pl-1">#{rank}</span>;
 };
 
-/** Shared Logistics Command panel for the three SLA tabs. rows: [{name,time,volume}] */
-const LogisticsCommandPanel = ({ mode = "centers", rows = [], dm = false }) => {
+const HOLDING2_MODE_OPTS = [
+  { id: "Overall", label: "Overall" },
+  { id: "18 QCART", label: "18Q" },
+  { id: "36 QTROLLY", label: "36Q" },
+  { id: "45 QTROLLY", label: "45Q" },
+  { id: "63 QTROLLY", label: "63Q" },
+];
+
+const SectionBusy = ({ dm = false, label = "Loading…", className = "" }) => (
+  <div className={`flex min-h-[140px] flex-col items-center justify-center gap-2 ${className}`}>
+    <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+    <p className={`text-xs font-bold ${dm ? "text-slate-400" : "text-slate-500"}`}>{label}</p>
+  </div>
+);
+
+/** Shared Logistics Command panel for the three SLA tabs. rows: [{name,time,volume,mode?}] */
+const LogisticsCommandPanel = ({
+  mode = "centers",
+  rows = [],
+  dm = false,
+  enableRankFilters = false, // best/worst sort, hide top-3 cards, fixed KPIs
+  enableModeFilter = false, // Overall / 18Q / 36Q / 45Q / 63Q (Vehicle Holding 2 only)
+  loadingKpis = false,
+  loadingBody = false,
+  /** Optional plant-wide summary (e.g. purchy-level avg turnaround for Vehicle Holding 2). */
+  kpiSummary = null,
+}) => {
   const cfg = LOGISTICS_CFG[mode] || LOGISTICS_CFG.centers;
   const [sla, setSla] = useState(cfg.defaultSla);
   const [filter, setFilter] = useState("all");
   const [view, setView] = useState("table");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(12);
+  const [pageSize, setPageSize] = useState(enableRankFilters ? 10 : 12);
   const [sortKey, setSortKey] = useState("time");
   const [sortAsc, setSortAsc] = useState(true);
   const [drawer, setDrawer] = useState(null);
+  const [holdingMode, setHoldingMode] = useState("Overall");
+  const [holdingBand, setHoldingBand] = useState("top"); // top = lowest time first, bottom = highest first
 
   React.useEffect(() => {
     setSla(cfg.defaultSla);
     setFilter("all");
     setQ("");
     setPage(1);
+    setPageSize(enableRankFilters ? 10 : 12);
     setSortKey("time");
     setSortAsc(true);
     setDrawer(null);
-  }, [mode, cfg.defaultSla]);
+    setHoldingMode("Overall");
+    setHoldingBand("top");
+  }, [mode, cfg.defaultSla, enableRankFilters]);
+
+  const normalizedRows = useMemo(
+    () =>
+      [...rows]
+        .map((r) => ({
+          name: r.name || r.c || "—",
+          time: n(r.time ?? r.t),
+          volume: n(r.volume ?? r.v),
+          mode: r.mode || "Overall",
+        }))
+        .filter((r) => r.name),
+    [rows],
+  );
+
+  // Table follows selected mode (Vehicle Holding 2) or all rows (transit / truck holding).
+  const tableBase = useMemo(() => {
+    if (!enableRankFilters) return normalizedRows;
+    if (enableModeFilter) return normalizedRows.filter((r) => r.mode === holdingMode);
+    return normalizedRows;
+  }, [normalizedRows, enableRankFilters, enableModeFilter, holdingMode]);
+
+  // Upper KPIs stay fixed on all Overall centers when mode filter exists; ignore mode / top-bottom.
+  const kpiBase = useMemo(() => {
+    if (!enableRankFilters) return normalizedRows;
+    if (enableModeFilter) return normalizedRows.filter((r) => r.mode === "Overall");
+    return normalizedRows;
+  }, [normalizedRows, enableRankFilters, enableModeFilter]);
 
   const ranked = useMemo(() => {
-    return [...rows]
-      .map((r) => ({ name: r.name || r.c || "—", time: n(r.time ?? r.t), volume: n(r.volume ?? r.v) }))
-      .filter((r) => r.name)
-      .sort((a, b) => a.time - b.time)
-      .map((r, i) => ({ ...r, rank: i + 1 }));
-  }, [rows]);
+    let list = [...tableBase];
+
+    if (enableRankFilters) {
+      // Top 10 / Bottom 10 only set sort order; table still lists every center.
+      list.sort((a, b) => (holdingBand === "top" ? a.time - b.time : b.time - a.time));
+    } else {
+      list.sort((a, b) => a.time - b.time);
+    }
+
+    return list.map((r, i) => ({ ...r, rank: i + 1 }));
+  }, [tableBase, enableRankFilters, holdingBand]);
 
   const filtered = useMemo(() => {
     let data = ranked;
@@ -628,31 +697,65 @@ const LogisticsCommandPanel = ({ mode = "centers", rows = [], dm = false }) => {
     if (filter === "fast") data = data.filter((r) => r.time < cfg.fastThreshold);
     else if (filter === "compliant") data = data.filter((r) => r.time <= sla);
     else if (filter === "breach") data = data.filter((r) => r.time > sla);
-    data = [...data].sort((a, b) => (sortAsc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey]));
+    if (!enableRankFilters) {
+      data = [...data].sort((a, b) => (sortAsc ? a[sortKey] - b[sortKey] : b[sortKey] - a[sortKey]));
+    }
     return data;
-  }, [ranked, q, filter, sla, cfg.fastThreshold, sortKey, sortAsc]);
+  }, [ranked, q, filter, sla, cfg.fastThreshold, sortKey, sortAsc, enableRankFilters]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const pageSafe = Math.min(page, totalPages);
   const pageRows = filtered.slice((pageSafe - 1) * pageSize, pageSafe * pageSize);
 
   const kpis = useMemo(() => {
-    const total = ranked.length;
-    const avg = total ? ranked.reduce((s, r) => s + r.time, 0) / total : 0;
-    const vol = ranked.reduce((s, r) => s + r.volume, 0);
-    const compliant = ranked.filter((r) => r.time <= sla).length;
-    const breach = ranked.filter((r) => r.time > sla).length;
-    const fast = ranked.filter((r) => r.time < cfg.fastThreshold).length;
+    const total = kpiSummary?.centerCount != null ? n(kpiSummary.centerCount) : kpiBase.length;
+    // Prefer row/purchy-level average when provided; else mean of center avgs.
+    // Use != null so 0 is kept; only fall back when the summary field is missing.
+    const avgFromSummary = kpiSummary?.avgTime ?? kpiSummary?.avgHoldingHrs ?? kpiSummary?.avgTransitHrs;
+    const avg = avgFromSummary != null && avgFromSummary !== ""
+      ? n(avgFromSummary)
+      : (kpiBase.length ? kpiBase.reduce((s, r) => s + r.time, 0) / kpiBase.length : 0);
+    const volFromSummary = kpiSummary?.volume ?? kpiSummary?.vehicleCount ?? kpiSummary?.challanQty;
+    const vol = volFromSummary != null
+      ? n(volFromSummary)
+      : kpiBase.reduce((s, r) => s + r.volume, 0);
+    // Compliance / breach alone respond to SLA; other strip KPIs stay fixed on all centers.
+    const compliant = kpiBase.filter((r) => r.time <= sla).length;
+    const breach = kpiBase.filter((r) => r.time > sla).length;
+    const fast = kpiBase.filter((r) => r.time < cfg.fastThreshold).length;
     return {
       total, avg, vol, compliant, breach, fast,
-      compliancePct: total ? ((compliant / total) * 100) : 0,
+      compliancePct: kpiBase.length ? ((compliant / kpiBase.length) * 100) : 0,
+    };
+  }, [kpiBase, sla, cfg.fastThreshold, kpiSummary]);
+
+  // Toolbar chip counts follow the visible ranked table, not the KPI strip.
+  const listCounts = useMemo(() => {
+    const total = ranked.length;
+    return {
+      total,
+      fast: ranked.filter((r) => r.time < cfg.fastThreshold).length,
+      compliant: ranked.filter((r) => r.time <= sla).length,
+      breach: ranked.filter((r) => r.time > sla).length,
     };
   }, [ranked, sla, cfg.fastThreshold]);
 
   const top3 = ranked.slice(0, 3);
   const EntityIcon = cfg.Icon;
+  const holdingModeLabel = HOLDING2_MODE_OPTS.find((o) => o.id === holdingMode)?.label || holdingMode;
+  const leaderboardTitle = enableRankFilters
+    ? (enableModeFilter
+      ? `${holdingBand === "top" ? "Top 10" : "Bottom 10"} · ${holdingModeLabel}`
+      : (holdingBand === "top" ? "Top 10" : "Bottom 10"))
+    : cfg.leaderboardTitle;
+  const leaderboardSub = enableRankFilters
+    ? (holdingBand === "top"
+      ? "All centers · lowest time first"
+      : "All centers · highest time first")
+    : cfg.leaderboardSub;
 
   const toggleSort = (key) => {
+    if (enableRankFilters) return;
     if (sortKey === key) setSortAsc((v) => !v);
     else { setSortKey(key); setSortAsc(true); }
     setPage(1);
@@ -665,6 +768,11 @@ const LogisticsCommandPanel = ({ mode = "centers", rows = [], dm = false }) => {
   return (
     <div className="space-y-4">
       {/* KPI strip */}
+      {loadingKpis ? (
+        <div className={`rounded-2xl border ${cardPopCls(dm)} ${cardCls}`}>
+          <SectionBusy dm={dm} label="Loading KPIs…" className="min-h-[120px]" />
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className={`relative p-4 rounded-2xl border ${cardPopCls(dm)} ${cardCls}`}>
           <div className="absolute top-2.5 right-2.5 z-10">
@@ -744,6 +852,7 @@ const LogisticsCommandPanel = ({ mode = "centers", rows = [], dm = false }) => {
           </p>
         </div>
       </div>
+      )}
 
       {/* SLA slider + leaderboard */}
       <div className="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
@@ -766,55 +875,62 @@ const LogisticsCommandPanel = ({ mode = "centers", rows = [], dm = false }) => {
         <div className="flex items-center gap-2">
           <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500"><Trophy className="w-4 h-4" /></span>
           <div>
-            <p className={`text-xs font-black uppercase tracking-wider ${dm ? "text-white" : "text-slate-900"}`}>{cfg.leaderboardTitle}</p>
-            <p className="text-[10px] text-slate-500">{cfg.leaderboardSub}</p>
+            <p className={`text-xs font-black uppercase tracking-wider ${dm ? "text-white" : "text-slate-900"}`}>{leaderboardTitle}</p>
+            <p className="text-[10px] text-slate-500">{leaderboardSub}</p>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {top3.map((item, idx) => {
-          const medals = [
-            "from-amber-500/10 border-amber-300/80 dark:border-amber-500/30",
-            "from-slate-300/15 border-slate-300/80 dark:border-slate-700",
-            "from-amber-700/10 border-amber-800/20 dark:border-amber-700/30",
-          ];
-          const badge = [
-            "from-amber-500 to-yellow-400",
-            "from-slate-500 to-slate-400",
-            "from-amber-700 to-amber-600",
-          ];
-          return (
-            <button
-              key={item.name}
-              type="button"
-              onClick={() => setDrawer(item)}
-              className={`text-left relative overflow-hidden bg-gradient-to-br ${medals[idx]} to-transparent border rounded-2xl p-4 hover:-translate-y-1 transition-all duration-200 ${dm ? "via-slate-900" : "via-white"}`}
-              style={{ boxShadow: cardShadow(dm) }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className={`w-10 h-10 rounded-2xl bg-gradient-to-tr ${badge[idx]} text-white font-black flex items-center justify-center shadow-lg text-sm shrink-0`}>
-                    #{idx + 1}
+      {!enableRankFilters && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {top3.map((item, idx) => {
+            const medals = [
+              "from-amber-500/10 border-amber-300/80 dark:border-amber-500/30",
+              "from-slate-300/15 border-slate-300/80 dark:border-slate-700",
+              "from-amber-700/10 border-amber-800/20 dark:border-amber-700/30",
+            ];
+            const badge = [
+              "from-amber-500 to-yellow-400",
+              "from-slate-500 to-slate-400",
+              "from-amber-700 to-amber-600",
+            ];
+            return (
+              <button
+                key={item.name}
+                type="button"
+                onClick={() => setDrawer(item)}
+                className={`text-left relative overflow-hidden bg-gradient-to-br ${medals[idx]} to-transparent border rounded-2xl p-4 hover:-translate-y-1 transition-all duration-200 ${dm ? "via-slate-900" : "via-white"}`}
+                style={{ boxShadow: cardShadow(dm) }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={`w-10 h-10 rounded-2xl bg-gradient-to-tr ${badge[idx]} text-white font-black flex items-center justify-center shadow-lg text-sm shrink-0`}>
+                      #{idx + 1}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className={`font-bold truncate ${dm ? "text-white" : "text-slate-900"}`}>{item.name}</h3>
+                      <p className="text-[10px] text-slate-500">{item.volume.toLocaleString("en-IN")} {cfg.volumeUnit}</p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className={`font-bold truncate ${dm ? "text-white" : "text-slate-900"}`}>{item.name}</h3>
-                    <p className="text-[10px] text-slate-500">{item.volume.toLocaleString("en-IN")} {cfg.volumeUnit}</p>
-                  </div>
+                  <span className="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-700">
+                    ⚡ {fmt(item.time)} hrs
+                  </span>
                 </div>
-                <span className="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-700">
-                  ⚡ {fmt(item.time)} hrs
-                </span>
-              </div>
-            </button>
-          );
-        })}
-        {!top3.length && (
-          <div className={`md:col-span-3 text-center py-8 text-sm ${dm ? "text-slate-500" : "text-slate-400"}`}>No data for selected range</div>
-        )}
-      </div>
+              </button>
+            );
+          })}
+          {!top3.length && (
+            <div className={`md:col-span-3 text-center py-8 text-sm ${dm ? "text-slate-500" : "text-slate-400"}`}>No data for selected range</div>
+          )}
+        </div>
+      )}
 
       {/* Toolbar + table/grid */}
+      {loadingBody ? (
+        <div className={`rounded-2xl border ${cardPopCls(dm)} ${cardCls}`}>
+          <SectionBusy dm={dm} label="Loading table…" className="min-h-[280px]" />
+        </div>
+      ) : (
       <div className={`rounded-2xl border ${cardPopCls(dm)} overflow-hidden ${cardCls}`}>
         <div className={`p-3 sm:p-4 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${dm ? "border-slate-800" : "border-slate-100"}`}>
           <div className="relative flex-1 max-w-md">
@@ -829,12 +945,51 @@ const LogisticsCommandPanel = ({ mode = "centers", rows = [], dm = false }) => {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {enableRankFilters && (
+              <>
+                {enableModeFilter && (
+                  <div className={`flex items-center gap-0.5 p-1 rounded-xl ${dm ? "bg-slate-800" : "bg-slate-100"}`}>
+                    {HOLDING2_MODE_OPTS.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => { setHoldingMode(b.id); setPage(1); }}
+                        className={`px-2.5 py-1.5 text-[10px] font-bold rounded-lg transition whitespace-nowrap
+                          ${holdingMode === b.id
+                            ? (dm ? "bg-indigo-600 text-white shadow-sm" : "bg-indigo-600 text-white shadow-sm")
+                            : (dm ? "text-slate-400 hover:text-white" : "text-slate-600 hover:text-slate-900")}`}
+                      >
+                        {b.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className={`flex items-center gap-0.5 p-1 rounded-xl ${dm ? "bg-slate-800" : "bg-slate-100"}`}>
+                  {[
+                    { id: "top", label: "Top 10" },
+                    { id: "bottom", label: "Bottom 10" },
+                  ].map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => { setHoldingBand(b.id); setPage(1); }}
+                      className={`px-2.5 py-1.5 text-[10px] font-bold rounded-lg transition whitespace-nowrap
+                        ${holdingBand === b.id
+                          ? (dm ? "bg-emerald-600 text-white shadow-sm" : "bg-emerald-600 text-white shadow-sm")
+                          : (dm ? "text-slate-400 hover:text-white" : "text-slate-600 hover:text-slate-900")}`}
+                    >
+                      {b.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             <div className={`flex items-center gap-0.5 p-1 rounded-xl ${dm ? "bg-slate-800" : "bg-slate-100"}`}>
               {[
-                { id: "all", label: `All (${kpis.total})` },
-                { id: "fast", label: `⚡ < ${cfg.fastThreshold}h (${kpis.fast})` },
-                { id: "compliant", label: `🟢 Target (${kpis.compliant})` },
-                { id: "breach", label: `🟠 Breach (${kpis.breach})` },
+                { id: "all", label: `All (${listCounts.total})` },
+                { id: "fast", label: `⚡ < ${cfg.fastThreshold}h (${listCounts.fast})` },
+                { id: "compliant", label: `🟢 Target (${listCounts.compliant})` },
+                { id: "breach", label: `🟠 Breach (${listCounts.breach})` },
               ].map((b) => (
                 <button
                   key={b.id}
@@ -888,10 +1043,18 @@ const LogisticsCommandPanel = ({ mode = "centers", rows = [], dm = false }) => {
                   <tr key={`${item.rank}-${item.name}`}
                     className={`transition cursor-pointer ${dm ? "hover:bg-slate-800/50" : "hover:bg-slate-50/80"}`}
                     onClick={() => setDrawer(item)}>
-                    <td className="py-3 px-4"><LogisticsRank rank={item.rank} /></td>
+                    <td className="py-3 px-4"><LogisticsRank rank={item.rank} sequential={enableRankFilters} /></td>
                     <td className="py-3 px-4">
                       <div className={`font-bold ${dm ? "text-white" : "text-slate-900"}`}>{item.name}</div>
-                      <div className="text-[10px] text-slate-400">#{item.rank}</div>
+                      {enableRankFilters ? (
+                        <div className="text-[10px] text-slate-400">
+                          Rank {item.rank}
+                          {enableModeFilter ? ` · ${holdingModeLabel}` : ""}
+                          {holdingBand === "top" ? " · Top 10 order" : " · Bottom 10 order"}
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-slate-400">#{item.rank}</div>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-center">
                       <LogisticsTimeBadge time={item.time} sla={sla} fast={cfg.fastThreshold} dm={dm} />
@@ -927,7 +1090,7 @@ const LogisticsCommandPanel = ({ mode = "centers", rows = [], dm = false }) => {
                   ${dm ? "border-slate-800 bg-slate-900/60 hover:bg-slate-800/60" : "border-slate-200 bg-white hover:bg-slate-50"}`}
               >
                 <div className="flex items-center justify-between mb-2">
-                  <LogisticsRank rank={item.rank} />
+                  <LogisticsRank rank={item.rank} sequential={enableRankFilters} />
                   <LogisticsTimeBadge time={item.time} sla={sla} fast={cfg.fastThreshold} dm={dm} />
                 </div>
                 <h3 className={`font-bold text-sm ${dm ? "text-white" : "text-slate-900"}`}>{item.name}</h3>
@@ -946,9 +1109,10 @@ const LogisticsCommandPanel = ({ mode = "centers", rows = [], dm = false }) => {
             <select
               value={pageSize}
               onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+              disabled={enableRankFilters}
               className={`rounded-lg px-2 py-1 border ${dm ? "bg-slate-800 border-slate-700" : "bg-slate-50 border-slate-200"}`}
             >
-              {[12, 25, 50, 100].map((s) => <option key={s} value={s}>{s}</option>)}
+              {(enableRankFilters ? [10] : [12, 25, 50, 100]).map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
             <span>
               Showing {filtered.length ? (pageSafe - 1) * pageSize + 1 : 0}
@@ -968,6 +1132,7 @@ const LogisticsCommandPanel = ({ mode = "centers", rows = [], dm = false }) => {
           </div>
         </div>
       </div>
+      )}
 
       {/* Detail drawer */}
       {drawer && (
@@ -1403,12 +1568,15 @@ function normalizeLiveData(data) {
     centerOverrunTrend: arr(data.centerOverrunTrend),
     vehicleHandlingTrend: arr(data.vehicleHandlingTrend),
     holdingByCenter: arr(data.holdingByCenter),
+    holdingSummary: data.holdingSummary ? normalizeRow(data.holdingSummary) : data.holdingSummary,
     holdingTrend: arr(data.holdingTrend),
     yardHoldingTrend: arr(data.yardHoldingTrend),
     yardExceedTrend: arr(data.yardExceedTrend),
     scatterData: arr(data.scatterData),
     transitByCenter: arr(data.transitByCenter),
+    transitSummary: data.transitSummary ? normalizeRow(data.transitSummary) : data.transitSummary,
     truckHoldByCenter: arr(data.truckHoldByCenter),
+    truckHoldSummary: data.truckHoldSummary ? normalizeRow(data.truckHoldSummary) : data.truckHoldSummary,
     centerSidebar: data.centerSidebar ? normalizeRow(data.centerSidebar) : data.centerSidebar,
     topCentersVehicles: arr(data.topCentersVehicles),
     bottomCentersVehicles: arr(data.bottomCentersVehicles),
@@ -1449,16 +1617,33 @@ const TABS=[
   {id:"center-purchase",label:"Center Purchase",icon:Activity},
   {id:"vehicle-handling",label:"Centre Vehicle Handling",icon:Truck},
   {id:"vehicle-holding",label:"Center Vehicle Holding",icon:Clock},
-  {id:"vehicle-holding2",label:"Vehicle Holding 2",icon:Building2},
+  {id:"vehicle-holding2",label:"Center Vehicle Holding 2",icon:Building2},
   {id:"truck-transit",label:"Truck Transit",icon:MapPin},
   {id:"truck-holding",label:"Truck Holding",icon:Warehouse},
 ];
+
+/** Fast KPI / filter packs — arrive independently of charts & tables. */
+const CANE_SHELL_PACKS = "filters,kpis,gateSidebar,centerSidebar";
+/** Tab-specific chart / table packs. */
+const CANE_BODY_PACKS = {
+  procurement: "procFlow,gateYard,gateMill",
+  gate1: "gateCharts",
+  gate2: "gate2Charts,gateYard,gateMill",
+  "center-purchase": "centerPurchase",
+  "vehicle-handling": "vehicleHandling",
+  "vehicle-holding": "vehicleHolding",
+  "vehicle-holding2": "holdingByCenter",
+  "truck-transit": "transit",
+  "truck-holding": "truckHold",
+};
 
 export default function CanePerformanceDashboard(){
   const[tab,setTab]=useState("procurement");
   const[dm,setDm]=useState(false);
   const[liveData, setLiveData] = useState(null);
-  const[loading, setLoading] = useState(true);
+  const[loading, setLoading] = useState(true); // true while either shell or body pending
+  const[loadingKpis, setLoadingKpis] = useState(true);
+  const[loadingBody, setLoadingBody] = useState(true);
   const[expandedChart, setExpandedChart] = useState(null);
   const openChart = useCallback((cfg) => {
     setExpandedChart({
@@ -1730,80 +1915,117 @@ export default function CanePerformanceDashboard(){
 
   const hasDataRef = useRef(false);
   const prevFilterKeyRef = useRef(filterKey);
+  const prevQueryKeyRef = useRef(queryKey);
+  const pendingRef = useRef({ kpis: false, body: false });
+
+  const mergeLiveData = useCallback((prev, raw) => {
+    const next = normalizeLiveData(raw);
+    hasDataRef.current = true;
+    if (!prev) return next;
+    const list = (n, p) => (Array.isArray(n) ? n : p);
+    return {
+      ...prev,
+      ...next,
+      dateRange: next.dateRange || prev.dateRange,
+      filterOptions: next.filterOptions || prev.filterOptions,
+      modeData: list(next.modeData, prev.modeData),
+      trendData: list(next.trendData, prev.trendData),
+      overrunTrend: list(next.overrunTrend, prev.overrunTrend),
+      modeTrend: list(next.modeTrend, prev.modeTrend),
+      overruns: list(next.overruns, prev.overruns),
+      procurementFlow: list(next.procurementFlow, prev.procurementFlow),
+      gateYard: list(next.gateYard, prev.gateYard),
+      gateMill: list(next.gateMill, prev.gateMill),
+      vehiclesByMode: list(next.vehiclesByMode, prev.vehiclesByMode),
+      kpis: next.kpis != null ? next.kpis : prev.kpis,
+      sidebar: next.sidebar != null ? next.sidebar : prev.sidebar,
+      centerSidebar: next.centerSidebar != null
+        ? { ...(prev.centerSidebar || {}), ...next.centerSidebar }
+        : prev.centerSidebar,
+      cntOverruns: list(next.cntOverruns, prev.cntOverruns),
+      topCenters: list(next.topCenters, prev.topCenters),
+      bottomCenters: list(next.bottomCenters, prev.bottomCenters),
+      topCentersVehicles: list(next.topCentersVehicles, prev.topCentersVehicles),
+      bottomCentersVehicles: list(next.bottomCentersVehicles, prev.bottomCentersVehicles),
+      centerPurchaseTrend: list(next.centerPurchaseTrend, prev.centerPurchaseTrend),
+      centerModePie: list(next.centerModePie, prev.centerModePie),
+      centerOverrunTrend: list(next.centerOverrunTrend, prev.centerOverrunTrend),
+      centerVehiclesByMode: list(next.centerVehiclesByMode, prev.centerVehiclesByMode),
+      vehicleHandlingTrend: list(next.vehicleHandlingTrend, prev.vehicleHandlingTrend),
+      holdingByCenter: list(next.holdingByCenter, prev.holdingByCenter),
+      holdingSummary: next.holdingSummary != null ? next.holdingSummary : prev.holdingSummary,
+      holdingTrend: list(next.holdingTrend, prev.holdingTrend),
+      yardHoldingTrend: list(next.yardHoldingTrend, prev.yardHoldingTrend),
+      yardExceedTrend: list(next.yardExceedTrend, prev.yardExceedTrend),
+      scatterData: list(next.scatterData, prev.scatterData),
+      transitByCenter: list(next.transitByCenter, prev.transitByCenter),
+      transitSummary: next.transitSummary != null ? next.transitSummary : prev.transitSummary,
+      truckHoldByCenter: list(next.truckHoldByCenter, prev.truckHoldByCenter),
+      truckHoldSummary: next.truckHoldSummary != null ? next.truckHoldSummary : prev.truckHoldSummary,
+      dbRows: list(next.dbRows, prev.dbRows),
+      prior: Object.prototype.hasOwnProperty.call(next, "prior") ? next.prior : prev.prior,
+    };
+  }, []);
+
+  const syncLoadingFlags = useCallback(() => {
+    const { kpis, body } = pendingRef.current;
+    setLoadingKpis(kpis);
+    setLoadingBody(body);
+    setLoading(kpis || body);
+  }, []);
 
   React.useEffect(() => {
     if (!fromDate || !toDate) {
-      setLoading(true);
+      pendingRef.current = { kpis: true, body: true };
+      syncLoadingFlags();
       return undefined;
     }
     let cancelled = false;
     const prevKey = prevFilterKeyRef.current;
     const filtersChanged = prevKey !== filterKey;
-    // First response seeds from/to → filterKey changes once. That follow-up fetch
-    // must NOT flash the full-page loader (it remounts the process map).
+    const queryChanged = prevQueryKeyRef.current !== queryKey;
+    // First response seeds from/to → filterKey/queryKey change once. That follow-up fetch
+    // must NOT flash loaders (it remounts the process map).
     const prevHadDates = /(?:^|&)from=/.test(prevKey) && /(?:^|&)to=/.test(prevKey);
     const nextHasDates = /(?:^|&)from=/.test(filterKey) && /(?:^|&)to=/.test(filterKey);
     const isDateBootstrap = filtersChanged && !prevHadDates && nextHasDates;
     prevFilterKeyRef.current = filterKey;
+    prevQueryKeyRef.current = queryKey;
 
-    if (!hasDataRef.current || (filtersChanged && !isDateBootstrap)) {
-      setLoading(true);
+    const shouldMarkLoading = !hasDataRef.current || (queryChanged && !isDateBootstrap);
+    if (shouldMarkLoading) {
+      pendingRef.current = { kpis: true, body: true };
+      syncLoadingFlags();
     }
 
-    api.get(`/bi/cane-performance/procurement?${queryKey}`)
-      .then(res => {
-        if (cancelled || res.data.error) return;
-        if (res.data.dateRange) applyDateRange(res.data.dateRange);
-        setLiveData(prev => {
-          const next = normalizeLiveData(res.data);
-          hasDataRef.current = true;
-          if (!prev) return next;
-          const list = (n, p) => (Array.isArray(n) ? n : p);
-          return {
-            ...prev,
-            ...next,
-            dateRange: next.dateRange || prev.dateRange,
-            filterOptions: next.filterOptions || prev.filterOptions,
-            modeData: list(next.modeData, prev.modeData),
-            trendData: list(next.trendData, prev.trendData),
-            overrunTrend: list(next.overrunTrend, prev.overrunTrend),
-            modeTrend: list(next.modeTrend, prev.modeTrend),
-            overruns: list(next.overruns, prev.overruns),
-            procurementFlow: list(next.procurementFlow, prev.procurementFlow),
-            gateYard: list(next.gateYard, prev.gateYard),
-            gateMill: list(next.gateMill, prev.gateMill),
-            vehiclesByMode: list(next.vehiclesByMode, prev.vehiclesByMode),
-            kpis: next.kpis != null ? next.kpis : prev.kpis,
-            sidebar: next.sidebar != null ? next.sidebar : prev.sidebar,
-            centerSidebar: next.centerSidebar != null
-              ? { ...prev.centerSidebar, ...next.centerSidebar }
-              : prev.centerSidebar,
-            cntOverruns: list(next.cntOverruns, prev.cntOverruns),
-            topCenters: list(next.topCenters, prev.topCenters),
-            bottomCenters: list(next.bottomCenters, prev.bottomCenters),
-            topCentersVehicles: list(next.topCentersVehicles, prev.topCentersVehicles),
-            bottomCentersVehicles: list(next.bottomCentersVehicles, prev.bottomCentersVehicles),
-            centerPurchaseTrend: list(next.centerPurchaseTrend, prev.centerPurchaseTrend),
-            centerModePie: list(next.centerModePie, prev.centerModePie),
-            centerOverrunTrend: list(next.centerOverrunTrend, prev.centerOverrunTrend),
-            centerVehiclesByMode: list(next.centerVehiclesByMode, prev.centerVehiclesByMode),
-            vehicleHandlingTrend: list(next.vehicleHandlingTrend, prev.vehicleHandlingTrend),
-            holdingByCenter: list(next.holdingByCenter, prev.holdingByCenter),
-            holdingTrend: list(next.holdingTrend, prev.holdingTrend),
-            yardHoldingTrend: list(next.yardHoldingTrend, prev.yardHoldingTrend),
-            yardExceedTrend: list(next.yardExceedTrend, prev.yardExceedTrend),
-            scatterData: list(next.scatterData, prev.scatterData),
-            transitByCenter: list(next.transitByCenter, prev.transitByCenter),
-            truckHoldByCenter: list(next.truckHoldByCenter, prev.truckHoldByCenter),
-            dbRows: list(next.dbRows, prev.dbRows),
-            prior: Object.prototype.hasOwnProperty.call(next, 'prior') ? next.prior : prev.prior,
-          };
+    const bodyPacks = CANE_BODY_PACKS[tab] || CANE_BODY_PACKS.procurement;
+    const shellParams = new URLSearchParams(queryKey);
+    shellParams.set("packs", CANE_SHELL_PACKS);
+    const bodyParams = new URLSearchParams(queryKey);
+    bodyParams.set("packs", bodyPacks);
+    // Prior-period compare is only needed for KPI deltas.
+    bodyParams.delete("pyFrom");
+    bodyParams.delete("pyTo");
+
+    const fetchPart = (qs, part) =>
+      api.get(`/bi/cane-performance/procurement?${qs}`)
+        .then((res) => {
+          if (cancelled || res.data?.error) return;
+          if (res.data.dateRange) applyDateRange(res.data.dateRange);
+          setLiveData((prev) => mergeLiveData(prev, res.data));
+        })
+        .catch((e) => console.error(`Error fetching cane ${part}:`, e))
+        .finally(() => {
+          if (cancelled) return;
+          pendingRef.current = { ...pendingRef.current, [part]: false };
+          syncLoadingFlags();
         });
-      })
-      .catch(e => console.error("Error fetching live data:", e))
-      .finally(() => { if (!cancelled) setLoading(false); });
+
+    fetchPart(shellParams.toString(), "kpis");
+    fetchPart(bodyParams.toString(), "body");
+
     return () => { cancelled = true; };
-  }, [queryKey, filterKey, applyDateRange]);
+  }, [queryKey, filterKey, tab, applyDateRange, mergeLiveData, syncLoadingFlags]);
 
   const handleQuickDate = (type) => {
     const toIso = resolveDashboardToDate(null, dbMaxDateStr);
@@ -2246,15 +2468,6 @@ export default function CanePerformanceDashboard(){
       </div>
 
       <main className={`relative w-full px-2 sm:px-3 ${tab === "procurement" ? "min-h-0 py-1" : "min-h-[60vh] py-3"}`}>
-        {loading && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center bg-white/60 dark:bg-slate-950/60 backdrop-blur-sm rounded-2xl">
-            <div className="flex flex-col items-center gap-3">
-              <Loader2 className="w-10 h-10 text-blue-600 animate-spin" />
-              <p className={`text-sm font-bold ${dm ? "text-slate-300" : "text-slate-600"}`}>Loading data...</p>
-            </div>
-          </div>
-        )}
-
         {tab==="procurement"&&(() => {
           const gateRows = proc?.gateVehicles || [];
           const centerVehRows = proc?.centerVehicles || [];
@@ -2302,7 +2515,16 @@ export default function CanePerformanceDashboard(){
           const centerDongaDelta = pctChange(curDongaWait, priorCenterDonga);
 
           return (
-          <div className="w-full h-[calc(100vh-7rem)] min-h-[520px]">
+          <div className="w-full h-[calc(100vh-7rem)] min-h-[520px] relative">
+              {(loadingKpis || loadingBody) && (
+                <div className="absolute inset-0 z-30 flex items-center justify-center bg-white/55 dark:bg-slate-950/55 backdrop-blur-sm rounded-2xl">
+                  <SectionBusy
+                    dm={dm}
+                    label={loadingKpis && loadingBody ? "Loading summary…" : loadingKpis ? "Loading KPIs…" : "Loading process map…"}
+                    className="min-h-0"
+                  />
+                </div>
+              )}
               <ProcurementCutToCrushScene
                 key="procurement-cut-to-crush"
                 gateRows={gateRows}
@@ -2384,6 +2606,11 @@ export default function CanePerformanceDashboard(){
           return (
           <div className="flex flex-col gap-4">
             {/* KPI row */}
+            {loadingKpis ? (
+              <div className={`rounded-2xl border ${dm ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"}`}>
+                <SectionBusy dm={dm} label="Loading KPIs…" className="min-h-[110px]" />
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
               <Gate1KpiCard comparisonLabel={kpiCompareLabel} timeFilter={kpiTimeFilter}
                 dm={dm}
@@ -2423,8 +2650,14 @@ export default function CanePerformanceDashboard(){
                 iconColor="#ea580c"
               />
             </div>
+            )}
 
             {/* Middle: full-height donut (left) + stacked purchase/overrun trends (right) */}
+            {loadingBody ? (
+              <div className={`rounded-2xl border ${dm ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"}`}>
+                <SectionBusy dm={dm} label="Loading charts…" className="min-h-[320px]" />
+              </div>
+            ) : (
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
               <Gate1Panel
                 title="Purchase Split - Modewise"
@@ -2541,11 +2774,19 @@ export default function CanePerformanceDashboard(){
                 </Gate1Panel>
               </div>
             </div>
+            )}
           </div>
           );
         })()}
 
         {tab==="gate2"&&(() => {
+          if (loadingBody) {
+            return (
+              <div className={`rounded-2xl border ${dm ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"}`}>
+                <SectionBusy dm={dm} label="Loading yard holding…" className="min-h-[320px]" />
+              </div>
+            );
+          }
           const g2 = proc?.gate2;
           const modes = [
             {
@@ -2879,6 +3120,11 @@ export default function CanePerformanceDashboard(){
           return (
           <div className="flex flex-col gap-4">
             {/* KPI row */}
+            {loadingKpis ? (
+              <div className={`rounded-2xl border ${dm ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"}`}>
+                <SectionBusy dm={dm} label="Loading KPIs…" className="min-h-[110px]" />
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
               <Gate1KpiCard comparisonLabel={kpiCompareLabel} timeFilter={kpiTimeFilter}
                 dm={dm}
@@ -2927,9 +3173,10 @@ export default function CanePerformanceDashboard(){
                 iconColor="#dc2626"
               />
             </div>
+            )}
 
             {/* Mode overrun chips */}
-            {(liveData?.cntOverruns || []).length > 0 && (
+            {!loadingKpis && (liveData?.cntOverruns || []).length > 0 && (
               <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
                 {(liveData?.cntOverruns || []).map((o) => {
                   const color = gate1ModeColor(o.mode);
@@ -2956,6 +3203,12 @@ export default function CanePerformanceDashboard(){
             )}
 
             {/* Donut + trends — Gate 1 layout */}
+            {loadingBody ? (
+              <div className={`rounded-2xl border ${dm ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"}`}>
+                <SectionBusy dm={dm} label="Loading charts & tables…" className="min-h-[320px]" />
+              </div>
+            ) : (
+            <>
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
               <Gate1Panel
                 title="Purchase Split - Modewise"
@@ -3174,6 +3427,8 @@ export default function CanePerformanceDashboard(){
                 </ResponsiveContainer>
               </Gate1Panel>
             </div>
+            </>
+            )}
           </div>
           );
         })()}
@@ -3247,6 +3502,11 @@ export default function CanePerformanceDashboard(){
           return (
           <div className="flex flex-col gap-4">
             {/* KPI row */}
+            {loadingKpis ? (
+              <div className={`rounded-2xl border ${dm ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"}`}>
+                <SectionBusy dm={dm} label="Loading KPIs…" className="min-h-[110px]" />
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
               <Gate1KpiCard comparisonLabel={kpiCompareLabel} timeFilter={kpiTimeFilter}
                 dm={dm}
@@ -3257,7 +3517,7 @@ export default function CanePerformanceDashboard(){
                 iconBg="#dbeafe"
                 iconColor="#2563eb"
               />
-              {topModes.map((m) => (
+              {!loadingBody && topModes.map((m) => (
                 <Gate1KpiCard comparisonLabel={kpiCompareLabel} timeFilter={kpiTimeFilter}
                   key={m.full}
                   dm={dm}
@@ -3269,8 +3529,15 @@ export default function CanePerformanceDashboard(){
                 />
               ))}
             </div>
+            )}
 
             {/* Mode split + trend */}
+            {loadingBody ? (
+              <div className={`rounded-2xl border ${dm ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"}`}>
+                <SectionBusy dm={dm} label="Loading charts & tables…" className="min-h-[320px]" />
+              </div>
+            ) : (
+            <>
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
               <Gate1Panel
                 title="Mode wise Split"
@@ -3367,11 +3634,20 @@ export default function CanePerformanceDashboard(){
               <SoftTable title="Centers with Most Vehicle Handled (Top 10)" rows={liveData?.topCentersVehicles} />
               <SoftTable title="Centers with Least Vehicle Handled (Top 10)" rows={liveData?.bottomCentersVehicles} />
             </div>
+            </>
+            )}
           </div>
           );
         })()}
 
         {tab==="vehicle-holding"&&(() => {
+          if (loadingBody) {
+            return (
+              <div className={`rounded-2xl border ${dm ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"}`}>
+                <SectionBusy dm={dm} label="Loading holding data…" className="min-h-[320px]" />
+              </div>
+            );
+          }
           const holdModes = (proc?.centerHolding || [])
             .filter((h) => h.mode && h.mode !== "Total")
             .map((x) => ({
@@ -3569,10 +3845,16 @@ export default function CanePerformanceDashboard(){
           <LogisticsCommandPanel
             mode="centers"
             dm={dm}
+            enableRankFilters
+            enableModeFilter
+            loadingKpis={loadingBody}
+            loadingBody={loadingBody}
+            kpiSummary={liveData?.holdingSummary || null}
             rows={(liveData?.holdingByCenter || []).map((r) => ({
               name: r.center,
               time: n(r.holdingHrs),
               volume: n(r.vehicles),
+              mode: r.mode || "Overall",
             }))}
           />
         )}
@@ -3581,6 +3863,10 @@ export default function CanePerformanceDashboard(){
           <LogisticsCommandPanel
             mode="transit"
             dm={dm}
+            enableRankFilters
+            loadingKpis={loadingBody}
+            loadingBody={loadingBody}
+            kpiSummary={liveData?.transitSummary || null}
             rows={(liveData?.transitByCenter || []).map((r) => ({
               name: r.center,
               time: n(r.transitHrs),
@@ -3593,6 +3879,17 @@ export default function CanePerformanceDashboard(){
           <LogisticsCommandPanel
             mode="holding"
             dm={dm}
+            enableRankFilters
+            loadingKpis={loadingKpis}
+            loadingBody={loadingBody}
+            kpiSummary={{
+              // Same field as Procurement "Truck Holding at Center" (purchy-row AVG of challan max / 60).
+              avgHoldingHrs: liveData?.kpis?.truckHolding,
+              centerCount: liveData?.truckHoldSummary?.centerCount
+                ?? (liveData?.truckHoldByCenter || []).length,
+              challanQty: liveData?.truckHoldSummary?.challanQty
+                ?? (liveData?.truckHoldByCenter || []).reduce((s, r) => s + n(r.challanQty), 0),
+            }}
             rows={(liveData?.truckHoldByCenter || []).map((r) => ({
               name: r.center,
               time: n(r.holdingHrs),
