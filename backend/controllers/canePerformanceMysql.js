@@ -212,35 +212,35 @@ async function runPack(name, ctx) {
           `SELECT
             IFNULL(SUM(
               CASE
-                WHEN token_datetime IS NOT NULL
+                WHEN kacha_token_datetime IS NOT NULL
                   AND gross_datetime IS NOT NULL
-                  AND TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) >= 0
-                THEN TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0
+                  AND TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) >= 0
+                THEN TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) / 60.0
               END
             ), 0) as gateWaitSum,
             COUNT(
               CASE
-                WHEN token_datetime IS NOT NULL
+                WHEN kacha_token_datetime IS NOT NULL
                   AND gross_datetime IS NOT NULL
-                  AND TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) >= 0
+                  AND TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) >= 0
                 THEN 1
               END
             ) as gateWaitRows,
             IFNULL(SUM(
               CASE
-                WHEN token_datetime IS NOT NULL
+                WHEN kacha_token_datetime IS NOT NULL
                   AND gross_datetime IS NOT NULL
                   AND purchase_qtl IS NOT NULL
-                  AND TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) >= 0
-                THEN (TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0) * purchase_qtl
+                  AND TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) >= 0
+                THEN (TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) / 60.0) * purchase_qtl
               END
             ), 0) as gateCaneHoldSum,
             IFNULL(SUM(
               CASE
-                WHEN token_datetime IS NOT NULL
+                WHEN kacha_token_datetime IS NOT NULL
                   AND gross_datetime IS NOT NULL
                   AND purchase_qtl IS NOT NULL
-                  AND TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) >= 0
+                  AND TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) >= 0
                 THEN purchase_qtl
               END
             ), 0) as gateCaneHoldQty
@@ -255,7 +255,15 @@ async function runPack(name, ctx) {
       const yardWaiting = waitRows
         ? (Number(r.centerWaitSum || 0) + Number(gate.gateWaitSum || 0)) / waitRows
         : 0;
-      const caneHoldQty = Number(r.caneHoldQty || 0) + Number(gate.gateCaneHoldQty || 0);
+      const centerHoldQty = Number(r.caneHoldQty || 0);
+      const gateHoldQty = Number(gate.gateCaneHoldQty || 0);
+      const caneHoldQty = centerHoldQty + gateHoldQty;
+      const caneHoldingCenter = centerHoldQty
+        ? Number(r.caneHoldSum || 0) / centerHoldQty
+        : 0;
+      const caneHoldingGate = gateHoldQty
+        ? Number(gate.gateCaneHoldSum || 0) / gateHoldQty
+        : 0;
       const caneHolding = caneHoldQty
         ? (Number(r.caneHoldSum || 0) + Number(gate.gateCaneHoldSum || 0)) / caneHoldQty
         : 0;
@@ -267,6 +275,8 @@ async function runPack(name, ctx) {
           truckTransit: Number(r.truckTransit || 0),
           truckHolding: Number(r.truckHolding || 0),
           caneHolding,
+          caneHoldingCenter,
+          caneHoldingGate,
           avgCenterWait: Number(r.avgCenterWait || 0),
         },
       };
@@ -291,9 +301,9 @@ async function runPack(name, ctx) {
       return { procurementFlow: rows };
     }
     case 'gateYard': {
-      // Yard Avg Time = Tokendatetime → Grossdatetime (skip negative / reversed clocks)
-      const yardHrs = `TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0`;
-      const yardOk = `token_datetime IS NOT NULL AND gross_datetime IS NOT NULL AND ${yardHrs} >= 0`;
+      // Yard Avg Time = KACHATOKENDATETIME → Grossdatetime (skip negative / reversed clocks)
+      const yardHrs = `TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) / 60.0`;
+      const yardOk = `kacha_token_datetime IS NOT NULL AND gross_datetime IS NOT NULL AND ${yardHrs} >= 0`;
       const [rows] = await mysqlPool.execute(
         `SELECT IFNULL(sup_mod,'Unknown') as mode, COUNT(purchyno) as vehicles,
           SUM(purchase_qtl) as cane,
@@ -311,9 +321,9 @@ async function runPack(name, ctx) {
       };
     }
     case 'gate2Charts': {
-      // Yard holding trends for Gate 2 — same Tokendatetime → Grossdatetime gap as the Yard table
-      const yardHrs = `TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0`;
-      const yardOk = `token_datetime IS NOT NULL AND gross_datetime IS NOT NULL AND ${yardHrs} >= 0`;
+      // Yard holding trends for Gate 2 — same KACHATOKENDATETIME → Grossdatetime gap as the Yard table
+      const yardHrs = `TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) / 60.0`;
+      const yardOk = `kacha_token_datetime IS NOT NULL AND gross_datetime IS NOT NULL AND ${yardHrs} >= 0`;
       const [[yardHoldingTrend], [yardExceedTrend]] = await Promise.all([
         mysqlPool.execute(
           `SELECT m_date as date, IFNULL(sup_mod,'Unknown') as mode,
@@ -734,6 +744,8 @@ const EMPTY = {
     truckTransit: 0,
     truckHolding: 0,
     caneHolding: 0,
+    caneHoldingCenter: 0,
+    caneHoldingGate: 0,
     avgCenterWait: 0,
   },
   sidebar: { totalCanePurchased: 0, noOfPurchy: 0, avgPurchySize: 0 },
