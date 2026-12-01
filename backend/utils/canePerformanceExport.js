@@ -335,9 +335,10 @@ const TAB_USED_KEYS = {
     'Truck Transit (Hrs)',
   ],
   'truck-holding': [
-    'C.Name', 'Purchased Quantity (Qtl.)', 'CHALLAN',
-    'Gross Weighment @ Centre (Grower) (Date/Time)', 'CH_DEP_DATE',
-    'Truck Holding (Hrs)',
+    'C.Name', 'Purchased Quantity (Qtl.)', 'CHALLAN', 'CH_DEP_DATE',
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
+    'WaitingTimeCnt (Min)',
+    'Truck Holding for KPI (Hrs)',
   ],
 };
 
@@ -465,8 +466,16 @@ const AUDIT_GUIDE = {
     ['KPIs', C, 'Count of centers, average of the center values, sum of Cane Qty'],
   ],
   'truck-holding': [
-    ['Centers by Truck Holding', C, 'Per C.Name: average of Truck Holding (Hrs), sum of Purchased Quantity (Qtl.)'],
-    ['KPIs', C, 'Count of centers, average of the center values, sum of Cane Qty'],
+    [
+      'Centers by Truck Holding',
+      C,
+      'Per C.Name: one Truck Holding for KPI (Hrs) per CHALLAN (+ CH_DEP_DATE), then average those challan values. Do not average every purchy row. Truck Holding for KPI (Hrs) = max WaitingTimeCnt (Min) on that challan ÷ 60. Volume = sum of Purchased Quantity (Qtl.).',
+    ],
+    [
+      'KPIs',
+      C,
+      'Active yards = distinct C.Name. Avg Truck Holding Time = average of Truck Holding for KPI (Hrs) across all purchy rows (same as Procurement). Total cane = sum of Purchased Quantity (Qtl.).',
+    ],
   ],
 };
 
