@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useRef, useCallback } from "react";
+import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   LineChart, Line, BarChart, Bar, AreaChart, Area,
   ComposedChart, ScatterChart, Scatter, PieChart, Pie, Cell,
@@ -43,51 +44,62 @@ const DATES = ["01-Jul","02-Jul","03-Jul","04-Jul","05-Jul","06-Jul","07-Jul","0
 const COLORS = ["#3b82f6","#10b981","#f59e0b","#ef4444","#8b5cf6","#06b6d4","#f97316"];
 
 /** Tooltip copy for KPI / section info buttons (matched by title). */
+/** Plain-language (i) tips. Use Procurement Summary event names where clocks matter. */
 const SECTION_INFO = {
-  "Total Cane Purchased (Qtls)": "Total cane quantity (Qtls) purchased at gate from g_ctc.purchase_qtl for the selected date range.",
-  "No. of Parchy": "Count of purchy slips recorded in the selected date range.",
-  "Avg Parchy Size (Qtls)": "Average cane quantity per purchy (total cane ÷ number of parchies).",
-  "Avg Parchy Overrun (Qtls)": "Average excess over the standard mode capacity (avg purchase qty − standard mode qty).",
-  "Cane Purchased (Qtls)": "Total cane quantity (Qtls) purchased at centres from cnt_performance for the selected date range.",
-  "No. of Purchy": "Count of centre purchy slips in the selected date range.",
-  "Avg Parchi Size (Qtls)": "Average cane quantity per centre purchy (total cane ÷ purchy count).",
-  "Trips (C to G)": "Distinct challan / trip count from centre to gate in the selected date range.",
-  "Avg Parchi Overrun (Qtls)": "Average overrun vs standard mode capacity at centres (avg cane qty − standard).",
-  "Total Vehicles": "Total gate vehicles across all transport modes (count of purchyno in g_ctc).",
-  "Avg Yard Holding (Hrs)": "Average of Tokendatetime to Grossdatetime (hours) at gate, by mode.",
-  "Max Yard Holding (Hrs)": "Highest yard holding time (Hrs) observed across modes in the selected range.",
-  "Vehicles Exceeding (>8 Hrs)": "Count of vehicles whose yard holding time exceeded the 8-hour standard.",
-  "Vehicles Handled": "Total vehicles / parchies handled at centres in the selected date range.",
-  "Avg Holding Time (Hrs)": "Average centre holding time (holding_time_center) across transport modes.",
-  "Purchase Split - Modewise": "Share of cane purchased by transport mode (donut). Values are mode-wise sums for the selected range.",
-  "Cane Purchase Trend": "Daily total cane purchased (Qtls) over the selected date range.",
-  "Parchi Overrun Trend (Qtls)": "Daily average parchie overrun (Qtls) by transport mode for the selected date range.",
-  "Average Yard Holding Time": "Daily average yard holding time (Hrs) by transport mode from g_ctc.",
-  "Vehicles Exceeding Standard Holding Time": "Daily count of vehicles with yard holding time greater than 8 hours, by mode.",
-  "Top 10 Centers - Cane Purchase": "Centres with the highest total cane purchase (Qtls). Bars = cane; line = avg parchie size.",
-  "Bottom 10 Centers - Cane Purchase": "Centres with the lowest total cane purchase (Qtls). Bars = cane; line = avg parchie size.",
-  "Mode wise Split": "Vehicle / parchie count split by transport mode for the selected date range.",
-  "Vehicle Handling Trend (Mode wise)": "Daily vehicle handling volume by transport mode at centres.",
-  "Centers with Most Vehicle Handled (Top 10)": "Top 10 centres by total vehicles handled, broken down by transport mode.",
-  "Centers with Least Vehicle Handled (Top 10)": "Bottom 10 centres by total vehicles handled, broken down by transport mode.",
-  "Avg Holding Time at Centers - Trend": "Daily average centre holding time (Hrs) by transport mode.",
-  "Vehicle vs Center Holding Time": "Scatter of centres: average holding time (Hrs) vs number of vehicles, coloured by mode.",
-  "Step 1–2 · Sourcing": "Gate and centre vehicle / cane volumes by mode for the sourcing stage.",
-  "Step 3 · Yard Holding": "Yard waiting metrics and vehicles exceeding standard holding time.",
-  "Step 4–5 · Mill House": "Mill-side waiting and unloading metrics before crushing.",
-  "Farm": "Origin of cane supply. Gate vehicles table shows direct grower arrivals by mode.",
-  "CENTERS": "Purchase centres collecting cane. Shows trips, avg time, and centre holding by mode.",
-  "YARD": "Factory yard queue before weighment. Avg waiting time and vehicles exceeding 8 hours.",
-  "MILL PREMISE": "Mill-side waiting: donga time, cane holding, and vehicles exceeding 0.5 hours.",
-  "Total Cane (Q)": "Total cane quantity (Qtls) across gate and centre procurement for the selected range.",
-  "Total Trips": "Total centre-to-gate / challan trips in the selected date range.",
-  "Avg Waiting Time (Hrs)": "Average yard waiting time (Hrs) across gate vehicles.",
-  "Yard Dev. (>8H)": "Count of vehicles whose yard holding exceeded 8 hours.",
-  "Mill Dev. (>0.5H)": "Count of vehicles whose mill/donga wait exceeded 0.5 hours.",
-  "Waiting Time (Hrs)": "Average waiting time (Hrs) of center vehicles and gate vehicles. Center uses kaccha token to gate weighment. Gate uses token to gross weighment.",
-  "Cane-weighted Holding Time (Hrs)": "Cane-weighted avg of farmers vehicles + center trucks holding time. Negative / reversed clock rows are excluded.",
-  "Time at Donga (Hrs)": "Average time vehicles spend at the donga / feeder table.",
-  "Truck Holding Time (H)": "Average truck holding time at centres (Hrs).",
+  // Gate 1
+  "Total Cane Purchased (Qtls)": "Total cane bought at the gate (in Qtls) for the dates you selected.",
+  "No. of Parchy": "How many parchies were recorded at the gate in this period.",
+  "Avg Parchy Size (Qtls)": "Average cane per gate parchy (total cane ÷ number of parchies).",
+  "Avg Parchy Overrun (Qtls)": "On average, how much cane was above the normal capacity for that vehicle type.",
+  // Center purchase
+  "Cane Purchased (Qtls)": "Total cane bought at centers (in Qtls) for the dates you selected.",
+  "No. of Purchy": "How many parchies were recorded at centers in this period.",
+  "Avg Parchi Size (Qtls)": "Average cane per center parchy (total cane ÷ number of parchies).",
+  "Trips (C to G)": "How many center-to-gate trips (challans) ran in this period.",
+  "Avg Parchi Overrun (Qtls)": "On average, how much center cane was above the normal capacity for that vehicle type.",
+  // Gate 2
+  "Total Vehicles": "How many farmer vehicles arrived at the gate in this period.",
+  "Avg Yard Holding (Hrs)": "Average wait from Katchha Token at Yard to Gross weighment at mill gate (farmer vehicles).",
+  "Max Yard Holding (Hrs)": "Longest wait from Katchha Token at Yard to Gross weighment at mill gate in this period.",
+  "Vehicles Exceeding (>8 Hrs)": "How many vehicles waited more than 8 hours from Katchha Token at Yard to Gross weighment at mill gate.",
+  // Vehicle handling
+  "Vehicles Handled": "How many vehicles / parchies were handled at centers in this period.",
+  // Center vehicle holding
+  "Avg Holding Time (Hrs)": "Average time from Katchha Token at Center to Tare Weighment at Center.",
+  // Charts / tables
+  "Purchase Split - Modewise": "How total cane is split across vehicle types (cart, trolly, truck).",
+  "Cane Purchase Trend": "Day-by-day total cane purchased in this period.",
+  "Parchi Overrun Trend (Qtls)": "Day-by-day average overrun by vehicle type.",
+  "Average Yard Holding Time": "Day-by-day average wait from Katchha Token at Yard to Gross weighment at mill gate, by vehicle type.",
+  "Vehicles Exceeding Standard Holding Time": "Day-by-day count of vehicles that waited more than 8 hours in the yard.",
+  "Top 10 Centers - Cane Purchase": "Centers that bought the most cane. Bars = cane; line = average parchy size.",
+  "Bottom 10 Centers - Cane Purchase": "Centers that bought the least cane. Bars = cane; line = average parchy size.",
+  "Mode wise Split": "How many vehicles were handled for each vehicle type.",
+  "Vehicle Handling Trend (Mode wise)": "Day-by-day vehicle handling by vehicle type at centers.",
+  "Centers with Most Vehicle Handled (Top 10)": "Top 10 centers by vehicles handled, shown by vehicle type.",
+  "Centers with Least Vehicle Handled (Top 10)": "Bottom 10 centers by vehicles handled, shown by vehicle type.",
+  "Avg Holding Time at Centers - Trend": "Day-by-day average time from Katchha Token at Center to Tare Weighment at Center, by vehicle type.",
+  "Vehicle vs Center Holding Time": "Each point is a center: holding time vs number of vehicles, coloured by vehicle type.",
+  // Logistics KPIs — Center Vehicle Holding 2
+  "Total Active Centers": "How many centers have vehicle activity in this period.",
+  "Avg Turnaround Time": "Average time from Katchha Token at Center to Gross Weighment at Center across all parchies.",
+  "Total Fleet Processed": "Total number of vehicles / parchies processed at centers in this period.",
+  "Turnaround Duration": "For that center: average time from Katchha Token at Center to Gross Weighment at Center.",
+  // Logistics KPIs — Truck Transit
+  "Total Centers": "How many centers have transit activity in this period.",
+  "Avg Transit Duration": "Average time from Challan Issue at Center to Katchha Token at Yard across all trips.",
+  "Total Cane Qty (Qtls)": "Total cane quantity (Qtls) moved in this period.",
+  "Transit Time": "For that center: average time from Challan Issue at Center to Katchha Token at Yard.",
+  // Logistics KPIs — Truck Holding
+  "Active Holding Yards": "How many centers are in the truck-holding list for this period.",
+  "Avg Truck Holding Time": "Average time from Gross Weighment at Center to Challan Issue at Center (same idea as Truck Holding on the Procurement Summary).",
+  "Holding Duration": "For that center: average time from Gross Weighment at Center to Challan Issue at Center (using the longest wait on each challan).",
+  "SLA Target Compliance": "Share of centers whose time is within the SLA target you set on the slider. The line below shows how many are above that target.",
+  // Shared / scene leftovers (non-procurement tabs may still resolve these)
+  "Waiting Time (Hrs)": "Center trucks: Katchha Token at Center to Gross weighment at mill gate. Farmer vehicles: Katchha Token at Yard to Gross weighment at mill gate.",
+  "Cane-weighted Holding Time (Hrs)": "Overall holding weighted by cane quantity.\nFarmers: Katchha Token at Yard → Gross weighment at mill gate\nCenter: Katchha Token at Center → Gross weighment at mill gate",
+  "Time at Donga (Hrs)": "Average time from Gross weighment to tare weighment at the mill.",
+  "Truck Holding Time (H)": "Average time from Gross Weighment at Center to Challan Issue at Center.",
 };
 
 function resolveSectionInfo(title, info) {
@@ -95,48 +107,86 @@ function resolveSectionInfo(title, info) {
   if (!title) return null;
   if (SECTION_INFO[title]) return SECTION_INFO[title];
   if (/QCART|QTROLLY|QTRUCK/i.test(String(title))) {
-    return `Metrics for transport mode ${title} within the selected date range and filters.`;
+    return `Figures for vehicle type ${title} in the dates you selected.`;
   }
-  return `Explains what “${title}” shows for the selected date range and filters.`;
+  return `What “${title}” means for the dates and filters you selected.`;
 }
 
-/** Top-right info (i) button with click popover. */
+/** Top-right info (i) — hover tip portaled to body so it isn’t clipped by the filter bar. */
 const InfoTip = ({ text, dm, className = "" }) => {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-  React.useEffect(() => {
-    if (!open) return undefined;
-    const onDoc = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+  const anchorRef = useRef(null);
+  const [active, setActive] = useState(false);
+  const [pos, setPos] = useState(null);
+
+  const updatePos = useCallback(() => {
+    const el = anchorRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const spaceAbove = rect.top;
+    const placeBelow = spaceAbove < 120;
+    setPos({
+      top: placeBelow ? rect.bottom + 8 : rect.top - 8,
+      left: Math.min(rect.right, window.innerWidth - 16),
+      placeBelow,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!active) {
+      setPos(null);
+      return undefined;
+    }
+    updatePos();
+    window.addEventListener("scroll", updatePos, true);
+    window.addEventListener("resize", updatePos);
+    return () => {
+      window.removeEventListener("scroll", updatePos, true);
+      window.removeEventListener("resize", updatePos);
     };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, [open]);
+  }, [active, updatePos]);
+
   if (!text) return null;
+
+  const tip = active && pos && createPortal(
+    <div
+      role="tooltip"
+      className={`pointer-events-none fixed w-64 max-w-[min(16rem,calc(100vw-1.5rem))] rounded-xl border p-2.5 text-[11px] leading-relaxed font-medium shadow-lg
+        ${dm ? "bg-slate-800 border-slate-700 text-slate-200" : "bg-white border-slate-200 text-slate-600"}`}
+      style={{
+        zIndex: 9999,
+        top: pos.top,
+        left: pos.left,
+        transform: pos.placeBelow ? "translateX(-100%)" : "translate(-100%, -100%)",
+      }}
+    >
+      {String(text).split("\n").map((line, i) => (
+        <p key={i} className={i > 0 ? "mt-1" : undefined}>{line}</p>
+      ))}
+    </div>,
+    document.body,
+  );
+
   return (
-    <div ref={ref} className={`relative shrink-0 ${className}`}>
-      <button
-        type="button"
+    <span
+      ref={anchorRef}
+      className={`inline-flex shrink-0 ${className}`}
+      onMouseEnter={() => setActive(true)}
+      onMouseLeave={() => setActive(false)}
+      onFocus={() => setActive(true)}
+      onBlur={() => setActive(false)}
+    >
+      <span
         aria-label="Section information"
-        title="What is this?"
-        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
-        className={`w-5 h-5 rounded-full flex items-center justify-center border transition
+        tabIndex={0}
+        className={`w-5 h-5 rounded-full flex items-center justify-center border cursor-help transition outline-none
           ${dm
             ? "border-slate-600 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
             : "border-slate-200 text-slate-400 hover:bg-slate-50 hover:text-slate-700"}`}
       >
         <Info className="w-3 h-3" strokeWidth={2.5} />
-      </button>
-      {open && (
-        <div
-          role="tooltip"
-          className={`absolute right-0 top-full mt-1.5 z-50 w-64 max-w-[min(16rem,80vw)] rounded-xl border p-2.5 text-[11px] leading-relaxed font-medium shadow-lg
-            ${dm ? "bg-slate-800 border-slate-700 text-slate-200" : "bg-white border-slate-200 text-slate-600"}`}
-        >
-          {text}
-        </div>
-      )}
-    </div>
+      </span>
+      {tip}
+    </span>
   );
 };
 
@@ -776,7 +826,7 @@ const LogisticsCommandPanel = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className={`relative p-4 rounded-2xl border ${cardPopCls(dm)} ${cardCls}`}>
           <div className="absolute top-2.5 right-2.5 z-10">
-            <InfoTip text={resolveSectionInfo(cfg.kpi1, `Number of ${cfg.entityLabel || "entities"} in the ranked list for the selected filters.`)} dm={dm} />
+            <InfoTip text={resolveSectionInfo(cfg.kpi1)} dm={dm} />
           </div>
           <div className="flex items-center justify-between pr-6">
             <div>
@@ -797,7 +847,7 @@ const LogisticsCommandPanel = ({
 
         <div className={`relative p-4 rounded-2xl border ${cardPopCls(dm)} ${cardCls}`}>
           <div className="absolute top-2.5 right-2.5 z-10">
-            <InfoTip text={resolveSectionInfo(cfg.kpi2, "Average time (hrs) across all entities in this view. Lower is better.")} dm={dm} />
+            <InfoTip text={resolveSectionInfo(cfg.kpi2)} dm={dm} />
           </div>
           <div className="flex items-center justify-between pr-6">
             <div>
@@ -815,7 +865,7 @@ const LogisticsCommandPanel = ({
 
         <div className={`relative p-4 rounded-2xl border ${cardPopCls(dm)} ${cardCls}`}>
           <div className="absolute top-2.5 right-2.5 z-10">
-            <InfoTip text={resolveSectionInfo(cfg.kpi3, "Total cane quantity (Qtls) for the centers in this view. Vehicle Holding uses vehicle count.")} dm={dm} />
+            <InfoTip text={resolveSectionInfo(cfg.kpi3)} dm={dm} />
           </div>
           <div className="flex items-center justify-between pr-6">
             <div>
@@ -833,7 +883,7 @@ const LogisticsCommandPanel = ({
 
         <div className={`relative p-4 rounded-2xl border ${cardPopCls(dm)} ${cardCls}`}>
           <div className="absolute top-2.5 right-2.5 z-10">
-            <InfoTip text="Share of entities whose time is within the SLA target. Breach count is shown below." dm={dm} />
+            <InfoTip text={resolveSectionInfo("SLA Target Compliance")} dm={dm} />
           </div>
           <div className="flex items-center justify-between pr-6">
             <div>
@@ -1027,7 +1077,12 @@ const LogisticsCommandPanel = ({
                   <th className="py-3 px-4">{cfg.entityLabel}</th>
                   <th className="py-3 px-4 text-center">Status</th>
                   <th className="py-3 px-4 cursor-pointer select-none" onClick={() => toggleSort("time")}>
-                    <span className="inline-flex items-center gap-1">{cfg.timeLabel}</span>
+                    <span className="inline-flex items-center gap-1">
+                      {cfg.timeLabel}
+                      <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+                        <InfoTip text={resolveSectionInfo(cfg.timeLabel)} dm={dm} />
+                      </span>
+                    </span>
                   </th>
                   <th className="py-3 px-4">SLA Meter</th>
                   <th className="py-3 px-4 text-right cursor-pointer select-none" onClick={() => toggleSort("volume")}>
@@ -1182,7 +1237,10 @@ const LogisticsCommandPanel = ({
 
 /** Soft per-mode yard-holding card — Gate 2 (matches Gate 1 visual language). */
 const Gate2ModeCard = ({ title, color = "#3b82f6", iconBg = "#dbeafe", rows = [], dm, info }) => {
-  const tip = resolveSectionInfo(title, info || `Yard holding metrics for ${title}: vehicle count, min/avg/max holding (Hrs), and vehicles exceeding the 8-hour standard.`);
+  const tip = resolveSectionInfo(
+    title,
+    info || `For ${title}: vehicle count and wait from Katchha Token at Yard to Gross weighment at mill gate (shortest, average, longest), plus how many waited more than 8 hours.`,
+  );
   return (
   <div className={`relative rounded-2xl border flex flex-col transition-all duration-200 hover:-translate-y-1
     ${dm ? "bg-slate-900 border-slate-800" : "bg-white border-slate-100"}`}
@@ -3186,7 +3244,7 @@ export default function CanePerformanceDashboard(){
                         ${dm ? "bg-slate-900 border-slate-800" : "bg-white border-slate-100"}`}
                       style={{ boxShadow: cardShadow(dm) }}>
                       <div className="absolute top-2 right-2 z-10">
-                        <InfoTip text={`Average parchie overrun (Qtls) for mode ${o.mode}: avg cane qty minus the standard mode capacity.`} dm={dm} />
+                        <InfoTip text={`Average overrun for ${o.mode}: how much cane was above the normal capacity for this vehicle type.`} dm={dm} />
                       </div>
                       <p className={`text-[11px] font-semibold pr-6 ${dm ? "text-slate-400" : "text-slate-500"}`}>{o.mode}</p>
                       <p className="text-xl font-black tabular-nums mt-0.5" style={{ color }}>{fmt(o.avgOverrun)}</p>
