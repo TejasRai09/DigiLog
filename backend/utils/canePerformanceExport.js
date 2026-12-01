@@ -100,30 +100,30 @@ const GATE_FIELDS = [
     calc: true,
   }),
   field('Yard Holding (Hrs)', 'Yard Holding (Hrs)', {
-    gap: 'C-B',
+    gap: 'C-A',
     sql: `CASE
-      WHEN token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
-      THEN TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0
+      WHEN kacha_token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
+      THEN TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) / 60.0
     END`,
     type: 'num',
     width: 22,
     calc: true,
   }),
   field('Yard > 8 Hrs (1 = Yes)', 'Yard > 8 Hrs (1 = Yes)', {
-    gap: 'C-B > 8',
+    gap: 'C-A > 8',
     sql: `CASE
-      WHEN token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
-        AND TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0 > 8
+      WHEN kacha_token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
+        AND TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) / 60.0 > 8
       THEN 1 ELSE 0 END`,
     type: 'int',
     width: 22,
     calc: true,
   }),
   field('Cane Holding (Hrs)', 'Cane Holding (Hrs)', {
-    gap: 'C-B',
+    gap: 'C-A',
     sql: `CASE
-      WHEN token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
-      THEN TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0
+      WHEN kacha_token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
+      THEN TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) / 60.0
     END`,
     type: 'num',
     width: 22,
@@ -294,7 +294,7 @@ function recordSheetsOf(tabId) {
 const TAB_USED_KEYS = {
   procurement: [
     'v_code', 'purchyno', 'SUP_MOD', 'm_date',
-    'Tokendatetime', 'Grossdatetime', 'TAREdatetime', 'Purchase_QTL (Qtls)',
+    'KACHATOKENDATETIME', 'Grossdatetime', 'TAREdatetime', 'Purchase_QTL (Qtls)',
     'Yard Holding (Hrs)', 'Yard > 8 Hrs (1 = Yes)', 'Cane Holding (Hrs)', 'Time at Donga (Hrs)',
     'C.Name', 'Mode Name of Transport', 'Weighment Date (Purchy)', 'Purchy No.',
     'Purchased Quantity (Qtl.)', 'CHALLAN',
@@ -309,7 +309,7 @@ const TAB_USED_KEYS = {
   ],
   gate2: [
     'v_code', 'purchyno', 'SUP_MOD', 'm_date',
-    'Tokendatetime', 'Grossdatetime',
+    'KACHATOKENDATETIME', 'Grossdatetime',
     'Yard Holding (Hrs)', 'Yard > 8 Hrs (1 = Yes)',
   ],
   'center-purchase': [
@@ -372,11 +372,11 @@ const AUDIT_GUIDE = {
     ['Total Trips (Nos.)', C, 'Count of distinct CHALLAN'],
     ['Avg Transit Time (Hrs)', C, 'Average of Truck Transit (Hrs) = TravelHrCntYard / 60'],
     ['Truck Holding (Hrs)', C, 'Average of the longest WaitingTimeCnt (Min) inside each CHALLAN, divided by 60. The longest value uses every row of that challan.'],
-    ['Waiting Time (Hrs)', `${C} / ${G}`, 'Sum of center Yard Waiting (Hrs) and gate hours from Tokendatetime/Token at Yard (Farmers vehicles) to Grossdatetime/Gross weighment at mill gate (Farmers vehicles), divided by the number of those rows. Blank clocks and negative gaps (Gross before Token, or Yard Waiting < 0) are left out.'],
+    ['Waiting Time (Hrs)', `${C} / ${G}`, 'Sum of center Yard Waiting (Hrs) and gate hours from KACHATOKENDATETIME/Katchha Token at Yard (Farmers vehicles) to Grossdatetime/Gross weighment at mill gate (Farmers vehicles), divided by the number of those rows. Blank clocks and negative gaps (Gross before Katchha Token, or Yard Waiting < 0) are left out.'],
     [
       'Cane Holding Time (Hrs)',
       `${C} / ${G}`,
-      'Center hours = (TT_GRODATETIME/Gross weighment at mill gate (Center trucks) − M_TokenDate_Time/Katchha Token at Center (Center trucks)) / 60 weighted by Purchased Quantity (Qtl.). Gate hours = (Grossdatetime/Gross weighment at mill gate (Farmers vehicles) − Tokendatetime/Token at Yard (Farmers vehicles)) / 60 weighted by Purchase_QTL (Qtls.). KPI = (center sum + gate sum) ÷ (center cane + gate cane). Blank clocks and negative gaps are left out.',
+      'Center hours = (TT_GRODATETIME/Gross weighment at mill gate (Center trucks) − M_TokenDate_Time/Katchha Token at Center (Center trucks)) / 60 weighted by Purchased Quantity (Qtl.). Gate hours = (Grossdatetime/Gross weighment at mill gate (Farmers vehicles) − KACHATOKENDATETIME/Katchha Token at Yard (Farmers vehicles)) / 60 weighted by Purchase_QTL (Qtls.). KPI = (center sum + gate sum) ÷ (center cane + gate cane). Blank clocks and negative gaps are left out.',
     ],
     ['Time at Donga (Hrs)', C, 'Average of Time at Donga (Hrs) = WaitingTimeDonga / 60'],
     ['Gate Vehicles', G, 'Per SUP_MOD: row count, sum of Purchase_QTL (Qtls), Farmer Vehicle Holding Time (Hrs) = average of Yard Holding (Hrs)'],
@@ -385,7 +385,7 @@ const AUDIT_GUIDE = {
       C,
       'Per Mode Name of Transport: row count, sum of Purchased Quantity (Qtl.), average of Farmer Vehicle Holding Time (Hrs). Center Holding still averages Center Holding (Hrs).',
     ],
-    ['Yard', G, 'Per SUP_MOD: average of Yard Holding (Hrs) = (Grossdatetime/Gross weighment at mill gate (Farmers vehicles) − Tokendatetime/Token at Yard (Farmers vehicles)) / 60; Dev. = sum of Yard > 8 Hrs'],
+    ['Yard', G, 'Per SUP_MOD: average of Yard Holding (Hrs) = (Grossdatetime/Gross weighment at mill gate (Farmers vehicles) − KACHATOKENDATETIME/Katchha Token at Yard (Farmers vehicles)) / 60; Dev. = sum of Yard > 8 Hrs'],
     ['Time at Donga — Gate vehicles', G, 'Average of GrossToTare (Min) / 60 across all modes'],
     ['Time at Donga — Center trucks', C, 'Average of WaitingTimeDonga (Min) / 60. WaitingTimeDonga is TT_GRODATETIME/Gross weighment at mill gate (Center trucks) to TT_DATE/Tare weighment at mill (Center trucks).'],
     ['Total rows', `${G} / ${C}`, 'Vehicle-weighted average of the mode rows'],
@@ -408,7 +408,7 @@ const AUDIT_GUIDE = {
       'Per SUP_MOD: row count, min / average / max of Yard Holding (Hrs), sum of Yard > 8 Hrs',
     ],
     ['Avg Yard Holding (Hrs)', G, 'Vehicle-weighted average of Yard Holding (Hrs) across modes (same as Procurement Yard Total)'],
-    ['Max Yard Holding (Hrs)', G, 'Max of Yard Holding (Hrs) = (Grossdatetime/Gross weighment at mill gate (Farmers vehicles) − Tokendatetime/Token at Yard (Farmers vehicles)) / 60'],
+    ['Max Yard Holding (Hrs)', G, 'Max of Yard Holding (Hrs) = (Grossdatetime/Gross weighment at mill gate (Farmers vehicles) − KACHATOKENDATETIME/Katchha Token at Yard (Farmers vehicles)) / 60'],
     ['Vehicles Exceeding >8 Hrs (Nos.)', G, 'Sum of Yard > 8 Hrs'],
     ['Average Yard Holding Time', G, 'Per m_date and SUP_MOD: average of Yard Holding (Hrs)'],
     ['Vehicles Exceeding Standard Holding Time', G, 'Per m_date and SUP_MOD: sum of Yard > 8 Hrs'],
@@ -809,4 +809,134 @@ async function streamCaneSeasonWorkbook(res, { scope, tabId, from, to, dataSourc
   return filename;
 }
 
-module.exports = { streamCaneSeasonWorkbook, GATE_FIELDS, CENTER_FIELDS, TAB_RECORDS };
+/** Column keys for the logistics-tab single-sheet downloads (center records). */
+const LOGISTICS_RECORD_KEYS = {
+  'vehicle-holding2': [
+    'C.Code',
+    'C.Name',
+    'V.Code',
+    'V.Name',
+    'G.Code',
+    'G.Name',
+    'G.Father',
+    'Purchy No.',
+    'Mode Code of Transport',
+    'Mode Name of Transport',
+    'Purchy Issue Date (SMS Date)',
+    'Weighment Date (Purchy)',
+    'Purchased Quantity (Qtl.)',
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
+    'Tare Weighment @ Centre (Grower) (Date/Time) (6)',
+    'M_TokenDate_Time',
+  ],
+  'truck-transit': [
+    'C.Code',
+    'C.Name',
+    'V.Code',
+    'V.Name',
+    'G.Code',
+    'Purchy No.',
+    'Mode Code of Transport',
+    'Mode Name of Transport',
+    'Purchased Quantity (Qtl.)',
+    'CHALLAN',
+    'CH_DEP_DATE',
+    'KTOKENDATETIME',
+    'TT_GRODATETIME',
+    'TT_DATE',
+  ],
+  'truck-holding': [
+    'C.Code',
+    'C.Name',
+    'Purchy No.',
+    'Mode Name of Transport',
+    'Purchased Quantity (Qtl.)',
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
+    'Tare Weighment @ Centre (Grower) (Date/Time) (6)',
+    'CHALLAN',
+    'CH_DEP_DATE',
+    'KTOKENDATETIME',
+    'TT_GRODATETIME',
+    'TT_DATE',
+  ],
+};
+
+const LOGISTICS_SHEET_NAME = {
+  'vehicle-holding2': 'Vehicle Holding 2',
+  'truck-transit': 'Truck Transit',
+  'truck-holding': 'Truck Holding',
+};
+
+/**
+ * Single-sheet center-records download for logistics tabs.
+ * Respects current from/to/mode/center/challan filters.
+ */
+async function streamLogisticsRecordsWorkbook(res, {
+  tabId,
+  from,
+  to,
+  mode,
+  center,
+  challan,
+  dataSource,
+}) {
+  const keys = LOGISTICS_RECORD_KEYS[tabId];
+  if (!keys) {
+    const err = new Error('Download is only available for Vehicle Holding 2, Truck Transit, and Truck Holding.');
+    err.status = 400;
+    throw err;
+  }
+  const byKey = new Map(CENTER_FIELDS.map((f) => [f.key, f]));
+  const fields = keys.map((key) => {
+    const f = byKey.get(key);
+    if (!f) {
+      const err = new Error(`Unknown export column: ${key}`);
+      err.status = 500;
+      throw err;
+    }
+    return f;
+  });
+
+  await ensureCaneLiveExportColumns();
+
+  const filters = {
+    fromDate: from,
+    toDate: to,
+    mode: mode && mode !== 'All' ? mode : null,
+    center: center && center !== 'All' ? center : null,
+    challan: challan || null,
+  };
+  const sheetName = LOGISTICS_SHEET_NAME[tabId] || 'Records';
+  const filename = `cane-${tabId}-${from}-to-${to}.xlsx`;
+  res.setHeader('Content-Type', XLSX_MIME);
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+    stream: res,
+    useStyles: true,
+    useSharedStrings: false,
+  });
+  // Tiny meta row on a second sheet is skipped — single sheet only, as requested.
+  void dataSource;
+  await writeRecordSheet(workbook, {
+    name: sheetName,
+    table: 'cnt_performance',
+    dateCol: 'report_date',
+    fields,
+    whereFor: (fromDate, toDate) => cntWhere({ ...filters, fromDate, toDate }),
+    from,
+    to,
+    usedKeys: new Set(keys),
+  });
+  await workbook.commit();
+  return filename;
+}
+
+module.exports = {
+  streamCaneSeasonWorkbook,
+  streamLogisticsRecordsWorkbook,
+  GATE_FIELDS,
+  CENTER_FIELDS,
+  TAB_RECORDS,
+  LOGISTICS_RECORD_KEYS,
+};

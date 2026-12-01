@@ -9,7 +9,7 @@ import {
   TrendingUp, TrendingDown, Activity, Truck, MapPin, Clock,
   BarChart2, GitMerge, ArrowRightLeft, Sun, Moon, Filter, Loader2,
   Sprout, DoorOpen, Warehouse, Scale, Factory, Cog, ArrowRight, Award,
-  Search, Trophy, Building2, ShieldCheck, Eye, List, LayoutGrid,
+  Search, Trophy, Building2, ShieldCheck, Eye,
   ChevronLeft, ChevronRight, Target, CheckCircle2, AlertCircle, Package,
   AlertTriangle, FileText, Info, RefreshCw, Download, ChevronDown
 } from "lucide-react";
@@ -35,7 +35,8 @@ import { BI_DASHBOARDS } from "../../utils/activityPath";
 import ChartCardToolbar from "../../components/bi/ChartCardToolbar";
 import BiChartExpandModal from "../../components/bi/BiChartExpandModal";
 import CompareRangeBadge from "../../components/bi/CompareRangeBadge";
-import { exportCaneSeasonWorkbook } from "../../utils/canePerformanceExport";
+import { exportCaneSeasonWorkbook, exportCaneLogisticsRecords } from "../../utils/canePerformanceExport";
+import { decimalHoursToHhMm } from "../../utils/formatHours";
 import toast from "react-hot-toast";
 
 const CENTERS = ["Aatipat","Bandholi","Chaudharia","Dhangaon","Eklauta","Fatehpur","Gursarai"];
@@ -59,13 +60,13 @@ const SECTION_INFO = {
   "Avg Parchi Overrun (Qtls)": "On average, how much center cane was above the normal capacity for that vehicle type.",
   // Gate 2
   "Total Vehicles": "How many farmer vehicles arrived at the gate in this period.",
-  "Avg Yard Holding (Hrs)": "Average wait from Katchha Token at Yard to Gross weighment at mill gate (farmer vehicles).",
-  "Max Yard Holding (Hrs)": "Longest wait from Katchha Token at Yard to Gross weighment at mill gate in this period.",
+  "Avg Yard Holding": "Average wait from Katchha Token at Yard to Gross weighment at mill gate (farmer vehicles).",
+  "Max Yard Holding": "Longest wait from Katchha Token at Yard to Gross weighment at mill gate in this period.",
   "Vehicles Exceeding (>8 Hrs)": "How many vehicles waited more than 8 hours from Katchha Token at Yard to Gross weighment at mill gate.",
   // Vehicle handling
   "Vehicles Handled": "How many vehicles / parchies were handled at centers in this period.",
   // Center vehicle holding
-  "Avg Holding Time (Hrs)": "Average time from Katchha Token at Center to Tare Weighment at Center.",
+  "Avg Holding Time": "Average time from Katchha Token at Center to Tare Weighment at Center.",
   // Charts / tables
   "Purchase Split - Modewise": "How total cane is split across vehicle types (cart, trolly, truck).",
   "Cane Purchase Trend": "Day-by-day total cane purchased in this period.",
@@ -98,6 +99,8 @@ const SECTION_INFO = {
   // Shared / scene leftovers (non-procurement tabs may still resolve these)
   "Waiting Time (Hrs)": "Center trucks: Katchha Token at Center to Gross weighment at mill gate. Farmer vehicles: Katchha Token at Yard to Gross weighment at mill gate.",
   "Cane-weighted Holding Time (Hrs)": "Overall holding weighted by cane quantity.\nFarmers: Katchha Token at Yard → Gross weighment at mill gate\nCenter: Katchha Token at Center → Gross weighment at mill gate",
+  "Center Cane Holding Time": "Cane-qty weighted holding for center trucks: Katchha Token at Center → Gross weighment at mill gate.",
+  "Gate Cane Holding Time": "Cane-qty weighted holding for farmer vehicles: Katchha Token at Yard → Gross weighment at mill gate.",
   "Time at Donga (Hrs)": "Average time from Gross weighment to tare weighment at the mill.",
   "Truck Holding Time (H)": "Average time from Gross Weighment at Center to Challan Issue at Center.",
 };
@@ -594,7 +597,7 @@ const LogisticsTimeBadge = ({ time, sla, fast, dm }) => {
       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black border
         ${dm ? "bg-emerald-950/60 text-emerald-300 border-emerald-800" : "bg-emerald-50 text-emerald-700 border-emerald-200"}`}>
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5" />
-        {fmt(t)} h
+        {fmtHhMm(t)}
       </span>
     );
   }
@@ -603,7 +606,7 @@ const LogisticsTimeBadge = ({ time, sla, fast, dm }) => {
       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black border
         ${dm ? "bg-amber-950/60 text-amber-300 border-amber-800" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
         <span className="w-1.5 h-1.5 rounded-full bg-amber-500 mr-1.5" />
-        {fmt(t)} h
+        {fmtHhMm(t)}
       </span>
     );
   }
@@ -611,7 +614,7 @@ const LogisticsTimeBadge = ({ time, sla, fast, dm }) => {
     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black border
       ${dm ? "bg-rose-950/60 text-rose-300 border-rose-800" : "bg-rose-50 text-rose-700 border-rose-200"}`}>
       <span className="w-1.5 h-1.5 rounded-full bg-rose-500 mr-1.5" />
-      {fmt(t)} h
+      {fmtHhMm(t)}
     </span>
   );
 };
@@ -623,8 +626,8 @@ const LogisticsSlaBar = ({ time, sla, fast, maxScale, dm }) => {
   return (
     <div className="w-full max-w-[130px]">
       <div className={`flex justify-between text-[9px] mb-1 ${dm ? "text-slate-500" : "text-slate-400"}`}>
-        <span>0h</span>
-        <span>{fmt(t)}h</span>
+        <span>0:00</span>
+        <span>{fmtHhMm(t)}</span>
       </div>
       <div className={`w-full h-1.5 rounded-full overflow-hidden ${dm ? "bg-slate-800" : "bg-slate-100"}`}>
         <div className={`${color} h-full rounded-full transition-all`} style={{ width: `${pct}%` }} />
@@ -673,11 +676,12 @@ const LogisticsCommandPanel = ({
   loadingBody = false,
   /** Optional plant-wide summary (e.g. purchy-level avg turnaround for Vehicle Holding 2). */
   kpiSummary = null,
+  onDownload = null,
+  downloading = false,
 }) => {
   const cfg = LOGISTICS_CFG[mode] || LOGISTICS_CFG.centers;
   const [sla, setSla] = useState(cfg.defaultSla);
   const [filter, setFilter] = useState("all");
-  const [view, setView] = useState("table");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(enableRankFilters ? 10 : 12);
@@ -853,7 +857,7 @@ const LogisticsCommandPanel = ({
             <div>
               <p className={`text-[10px] font-bold uppercase tracking-wider ${dm ? "text-slate-400" : "text-slate-500"}`}>{cfg.kpi2}</p>
               <p className={`text-2xl font-black mt-1 ${dm ? "text-white" : "text-slate-900"}`}>
-                {fmt(kpis.avg)} <span className="text-sm font-semibold text-slate-400">hrs</span>
+                {fmtHhMm(kpis.avg)}
               </p>
             </div>
             <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900 flex items-center justify-center">
@@ -919,7 +923,7 @@ const LogisticsCommandPanel = ({
             className="w-28 accent-indigo-600 cursor-pointer"
           />
           <span className="text-[11px] font-black text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-0.5 rounded border border-indigo-200 dark:border-indigo-800">
-            {sla.toFixed(2)} hrs
+            {fmtHhMm(sla)}
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -963,7 +967,7 @@ const LogisticsCommandPanel = ({
                     </div>
                   </div>
                   <span className="shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/80 dark:text-emerald-300 dark:border-emerald-700">
-                    ⚡ {fmt(item.time)} hrs
+                    ⚡ {fmtHhMm(item.time)}
                   </span>
                 </div>
               </button>
@@ -1037,7 +1041,7 @@ const LogisticsCommandPanel = ({
             <div className={`flex items-center gap-0.5 p-1 rounded-xl ${dm ? "bg-slate-800" : "bg-slate-100"}`}>
               {[
                 { id: "all", label: `All (${listCounts.total})` },
-                { id: "fast", label: `⚡ < ${cfg.fastThreshold}h (${listCounts.fast})` },
+                { id: "fast", label: `⚡ < ${fmtHhMm(cfg.fastThreshold)} (${listCounts.fast})` },
                 { id: "compliant", label: `🟢 Target (${listCounts.compliant})` },
                 { id: "breach", label: `🟠 Breach (${listCounts.breach})` },
               ].map((b) => (
@@ -1054,109 +1058,90 @@ const LogisticsCommandPanel = ({
                 </button>
               ))}
             </div>
-            <div className={`flex items-center p-1 rounded-xl ${dm ? "bg-slate-800" : "bg-slate-100"}`}>
-              <button type="button" onClick={() => setView("table")}
-                className={`p-1.5 rounded-lg transition ${view === "table" ? (dm ? "bg-slate-700 text-white" : "bg-white text-slate-900 shadow-sm") : "text-slate-500"}`}>
-                <List className="w-4 h-4" />
+            {onDownload && (
+              <button
+                type="button"
+                onClick={onDownload}
+                disabled={downloading}
+                title="Download Excel records for this tab"
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-black border transition disabled:opacity-50
+                  ${dm
+                    ? "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
+                    : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm"}`}
+              >
+                {downloading
+                  ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  : <Download className="w-3.5 h-3.5" />}
+                Excel
               </button>
-              <button type="button" onClick={() => setView("grid")}
-                className={`p-1.5 rounded-lg transition ${view === "grid" ? (dm ? "bg-slate-700 text-white" : "bg-white text-slate-900 shadow-sm") : "text-slate-500"}`}>
-                <LayoutGrid className="w-4 h-4" />
-              </button>
-            </div>
+            )}
           </div>
         </div>
 
-        {view === "table" ? (
-          <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
-            <table className="w-full text-left border-collapse">
-              <thead className="sticky top-0 z-10">
-                <tr className={`text-[10px] font-black uppercase tracking-wider border-b
-                  ${dm ? "bg-slate-800/90 text-slate-400 border-slate-800" : "bg-slate-50/95 text-slate-500 border-slate-200"}`}>
-                  <th className="py-3 px-4">Rank</th>
-                  <th className="py-3 px-4">{cfg.entityLabel}</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 cursor-pointer select-none" onClick={() => toggleSort("time")}>
-                    <span className="inline-flex items-center gap-1">
-                      {cfg.timeLabel}
-                      <span onClick={(e) => e.stopPropagation()} className="inline-flex">
-                        <InfoTip text={resolveSectionInfo(cfg.timeLabel)} dm={dm} />
-                      </span>
+        <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
+          <table className="w-full text-left border-collapse">
+            <thead className="sticky top-0 z-10">
+              <tr className={`text-[10px] font-black uppercase tracking-wider border-b
+                ${dm ? "bg-slate-800/90 text-slate-400 border-slate-800" : "bg-slate-50/95 text-slate-500 border-slate-200"}`}>
+                <th className="py-3 px-4">Rank</th>
+                <th className="py-3 px-4">{cfg.entityLabel}</th>
+                <th className="py-3 px-4 text-center">Status</th>
+                <th className="py-3 px-4 cursor-pointer select-none" onClick={() => toggleSort("time")}>
+                  <span className="inline-flex items-center gap-1">
+                    {cfg.timeLabel}
+                    <span onClick={(e) => e.stopPropagation()} className="inline-flex">
+                      <InfoTip text={resolveSectionInfo(cfg.timeLabel)} dm={dm} />
                     </span>
-                  </th>
-                  <th className="py-3 px-4">SLA Meter</th>
-                  <th className="py-3 px-4 text-right cursor-pointer select-none" onClick={() => toggleSort("volume")}>
-                    {cfg.volumeLabel}
-                  </th>
-                  <th className="py-3 px-4 text-center">Action</th>
+                  </span>
+                </th>
+                <th className="py-3 px-4">SLA Meter</th>
+                <th className="py-3 px-4 text-right cursor-pointer select-none" onClick={() => toggleSort("volume")}>
+                  {cfg.volumeLabel}
+                </th>
+                <th className="py-3 px-4 text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody className={`divide-y text-[12px] ${dm ? "divide-slate-800 text-slate-300" : "divide-slate-100 text-slate-700"}`}>
+              {!pageRows.length ? (
+                <tr><td colSpan={7} className="text-center py-12 text-slate-400">No records matching filters</td></tr>
+              ) : pageRows.map((item) => (
+                <tr key={`${item.rank}-${item.name}`}
+                  className={`transition cursor-pointer ${dm ? "hover:bg-slate-800/50" : "hover:bg-slate-50/80"}`}
+                  onClick={() => setDrawer(item)}>
+                  <td className="py-3 px-4"><LogisticsRank rank={item.rank} sequential={enableRankFilters} /></td>
+                  <td className="py-3 px-4">
+                    <div className={`font-bold ${dm ? "text-white" : "text-slate-900"}`}>{item.name}</div>
+                    {enableRankFilters ? (
+                      <div className="text-[10px] text-slate-400">
+                        Rank {item.rank}
+                        {enableModeFilter ? ` · ${holdingModeLabel}` : ""}
+                        {holdingBand === "top" ? " · Top 10 order" : " · Bottom 10 order"}
+                      </div>
+                    ) : (
+                      <div className="text-[10px] text-slate-400">#{item.rank}</div>
+                    )}
+                  </td>
+                  <td className="py-3 px-4 text-center">
+                    <LogisticsTimeBadge time={item.time} sla={sla} fast={cfg.fastThreshold} dm={dm} />
+                  </td>
+                  <td className={`py-3 px-4 font-semibold ${dm ? "text-slate-200" : "text-slate-800"}`}>{fmtHhMm(item.time)}</td>
+                  <td className="py-3 px-4">
+                    <LogisticsSlaBar time={item.time} sla={sla} fast={cfg.fastThreshold} maxScale={cfg.maxScale} dm={dm} />
+                  </td>
+                  <td className={`py-3 px-4 text-right font-bold ${dm ? "text-slate-200" : "text-slate-800"}`}>
+                    {item.volume.toLocaleString("en-IN")}{" "}
+                    <span className="text-[10px] font-normal text-slate-400">{cfg.volumeUnit}</span>
+                  </td>
+                  <td className="py-3 px-4 text-center">
+                    <span className="inline-flex p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/50">
+                      <Eye className="w-4 h-4" />
+                    </span>
+                  </td>
                 </tr>
-              </thead>
-              <tbody className={`divide-y text-[12px] ${dm ? "divide-slate-800 text-slate-300" : "divide-slate-100 text-slate-700"}`}>
-                {!pageRows.length ? (
-                  <tr><td colSpan={7} className="text-center py-12 text-slate-400">No records matching filters</td></tr>
-                ) : pageRows.map((item) => (
-                  <tr key={`${item.rank}-${item.name}`}
-                    className={`transition cursor-pointer ${dm ? "hover:bg-slate-800/50" : "hover:bg-slate-50/80"}`}
-                    onClick={() => setDrawer(item)}>
-                    <td className="py-3 px-4"><LogisticsRank rank={item.rank} sequential={enableRankFilters} /></td>
-                    <td className="py-3 px-4">
-                      <div className={`font-bold ${dm ? "text-white" : "text-slate-900"}`}>{item.name}</div>
-                      {enableRankFilters ? (
-                        <div className="text-[10px] text-slate-400">
-                          Rank {item.rank}
-                          {enableModeFilter ? ` · ${holdingModeLabel}` : ""}
-                          {holdingBand === "top" ? " · Top 10 order" : " · Bottom 10 order"}
-                        </div>
-                      ) : (
-                        <div className="text-[10px] text-slate-400">#{item.rank}</div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <LogisticsTimeBadge time={item.time} sla={sla} fast={cfg.fastThreshold} dm={dm} />
-                    </td>
-                    <td className={`py-3 px-4 font-semibold ${dm ? "text-slate-200" : "text-slate-800"}`}>{fmt(item.time)} hrs</td>
-                    <td className="py-3 px-4">
-                      <LogisticsSlaBar time={item.time} sla={sla} fast={cfg.fastThreshold} maxScale={cfg.maxScale} dm={dm} />
-                    </td>
-                    <td className={`py-3 px-4 text-right font-bold ${dm ? "text-slate-200" : "text-slate-800"}`}>
-                      {item.volume.toLocaleString("en-IN")}{" "}
-                      <span className="text-[10px] font-normal text-slate-400">{cfg.volumeUnit}</span>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span className="inline-flex p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/50">
-                        <Eye className="w-4 h-4" />
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[520px] overflow-y-auto">
-            {!pageRows.length ? (
-              <div className="col-span-full text-center py-12 text-slate-400">No records matching filters</div>
-            ) : pageRows.map((item) => (
-              <button
-                key={`${item.rank}-${item.name}`}
-                type="button"
-                onClick={() => setDrawer(item)}
-                className={`text-left p-4 rounded-2xl border transition hover:shadow-md
-                  ${dm ? "border-slate-800 bg-slate-900/60 hover:bg-slate-800/60" : "border-slate-200 bg-white hover:bg-slate-50"}`}
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <LogisticsRank rank={item.rank} sequential={enableRankFilters} />
-                  <LogisticsTimeBadge time={item.time} sla={sla} fast={cfg.fastThreshold} dm={dm} />
-                </div>
-                <h3 className={`font-bold text-sm ${dm ? "text-white" : "text-slate-900"}`}>{item.name}</h3>
-                <div className={`mt-3 pt-2 border-t flex items-center justify-between text-[11px] ${dm ? "border-slate-800" : "border-slate-100"}`}>
-                  <span className="text-slate-500">{cfg.volumeLabel}</span>
-                  <span className={`font-bold ${dm ? "text-white" : "text-slate-900"}`}>{item.volume.toLocaleString("en-IN")}</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <div className={`p-3 border-t flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] ${dm ? "border-slate-800 text-slate-400" : "border-slate-100 text-slate-500"}`}>
           <div className="flex items-center gap-2">
@@ -1209,7 +1194,7 @@ const LogisticsCommandPanel = ({
               <div className="grid grid-cols-2 gap-3">
                 <div className={`p-4 rounded-xl border ${dm ? "bg-slate-800/50 border-slate-800" : "bg-slate-50 border-slate-100"}`}>
                   <p className="text-[10px] text-slate-500">{cfg.timeLabel}</p>
-                  <p className={`text-xl font-black mt-1 ${dm ? "text-white" : "text-slate-900"}`}>{fmt(drawer.time)} hrs</p>
+                  <p className={`text-xl font-black mt-1 ${dm ? "text-white" : "text-slate-900"}`}>{fmtHhMm(drawer.time)}</p>
                 </div>
                 <div className={`p-4 rounded-xl border ${dm ? "bg-slate-800/50 border-slate-800" : "bg-slate-50 border-slate-100"}`}>
                   <p className="text-[10px] text-slate-500">{cfg.volumeLabel}</p>
@@ -1223,7 +1208,7 @@ const LogisticsCommandPanel = ({
                   <LogisticsSlaBar time={drawer.time} sla={sla} fast={cfg.fastThreshold} maxScale={cfg.maxScale} dm={dm} />
                 </div>
                 <p className="mt-2 text-[11px] text-slate-500">
-                  Target ≤ {sla.toFixed(2)} hrs · {drawer.time <= sla ? "Within SLA" : "SLA breach"}
+                  Target ≤ {fmtHhMm(sla)} · {drawer.time <= sla ? "Within SLA" : "SLA breach"}
                 </p>
               </div>
             </div>
@@ -1538,6 +1523,8 @@ const n = (v) => {
   return Number.isFinite(x) ? x : 0;
 };
 const fmt = (v, digits = 2) => n(v).toFixed(digits);
+/** Display-only clock style for time KPIs (decimal hours stay for math/SLA). */
+const fmtHhMm = decimalHoursToHhMm;
 
 /** Short Indian-style number for flow tiles: 12,345 → 12.3K, 9,86,557 → 9.87 L */
 const compact = (v) => {
@@ -1583,7 +1570,7 @@ function overrunMap(list) {
 }
 
 const NUM_KEYS = new Set([
-  "purchy","caneQty","qty","totalChallan","yardWaiting","waCane","truckTransit","truckHolding","caneHolding",
+  "purchy","caneQty","qty","totalChallan","yardWaiting","waCane","truckTransit","truckHolding","caneHolding","caneHoldingCenter","caneHoldingGate",
   "totalCanePurchased","noOfPurchy","avgPurchySize","avgOverrun","isCenter","trips","cane","avgCenterWait","farmerVehicleHold",
   "avgTravelToYard","avgYardWait","minYardWait","maxYardWait","avgDongaWait","devGateYard","devCenterYard",
   "devMill","vehicles","avgYardHrs","devOver8H","avgDongaHrs","devOver05H","holdingHrs","transitHrs",
@@ -1732,6 +1719,7 @@ export default function CanePerformanceDashboard(){
   const [autoRefreshInterval, setAutoRefreshInterval] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [recordsDownloading, setRecordsDownloading] = useState(false);
   const exportMenuRef = useRef(null);
 
   React.useEffect(() => {
@@ -1766,6 +1754,27 @@ export default function CanePerformanceDashboard(){
       setExporting(false);
     }
   }, [exporting, tab, fromDate, toDate, seasonMapping, dbMinDateStr, dbMaxDateStr]);
+
+  const handleLogisticsRecordsDownload = useCallback(async () => {
+    if (recordsDownloading) return;
+    setRecordsDownloading(true);
+    try {
+      await exportCaneLogisticsRecords({
+        tabId: tab,
+        from: fromDate,
+        to: toDate,
+        mode: modeFilter,
+        center: centerFilter,
+        challan: challanFilter,
+      });
+      toast.success('Excel download started');
+    } catch (err) {
+      console.error('Logistics records export failed:', err);
+      toast.error(`Could not download Excel: ${err.message}`);
+    } finally {
+      setRecordsDownloading(false);
+    }
+  }, [recordsDownloading, tab, fromDate, toDate, modeFilter, centerFilter, challanFilter]);
 
 
 
@@ -2183,22 +2192,29 @@ export default function CanePerformanceDashboard(){
     const sumDev = (arr, key) => arr.reduce((a,b) => a + n(b[key]), 0);
 
     const mapTbl = (arr, timeKey, devKey) => {
-      const rows = arr.map(x => ({
-        mode: x.mode,
-        veh: n(x.trips).toLocaleString(),
-        cane: n(x.cane).toLocaleString(undefined, {maximumFractionDigits:2}),
-        time: timeKey ? fmt(x[timeKey]) : "-",
-        avg: timeKey ? fmt(x[timeKey]) : "-",
-        h: timeKey ? fmt(x[timeKey]) : "-",
-        dev: devKey ? n(x[devKey]) : "-"
-      }));
+      const rows = arr.map(x => {
+        const hours = timeKey ? n(x[timeKey]) : null;
+        return {
+          mode: x.mode,
+          veh: n(x.trips).toLocaleString(),
+          cane: n(x.cane).toLocaleString(undefined, {maximumFractionDigits:2}),
+          // Keep numeric hours for KPI math; format H:MM only for table display fields.
+          hours,
+          time: timeKey ? fmtHhMm(hours) : "-",
+          avg: timeKey ? fmtHhMm(hours) : "-",
+          h: timeKey ? fmtHhMm(hours) : "-",
+          dev: devKey ? n(x[devKey]) : "-"
+        };
+      });
+      const totalHours = timeKey ? wAvg(arr, timeKey) : null;
       rows.push({
         mode: "Total",
         veh: sumTrips(arr).toLocaleString(),
         cane: sumCane(arr).toLocaleString(undefined, {maximumFractionDigits:2}),
-        time: timeKey ? fmt(wAvg(arr, timeKey)) : "-",
-        avg: timeKey ? fmt(wAvg(arr, timeKey)) : "-",
-        h: timeKey ? fmt(wAvg(arr, timeKey)) : "-",
+        hours: totalHours,
+        time: timeKey ? fmtHhMm(totalHours) : "-",
+        avg: timeKey ? fmtHhMm(totalHours) : "-",
+        h: timeKey ? fmtHhMm(totalHours) : "-",
         dev: devKey ? sumDev(arr, devKey) : "-",
         cls: "font-black text-slate-800 dark:text-slate-200"
       });
@@ -2222,6 +2238,8 @@ export default function CanePerformanceDashboard(){
       truckHolding: n(liveData?.kpis?.truckHolding),
       avgCenterWaitKpi: n(liveData?.kpis?.avgCenterWait) || wAvg(center, 'avgCenterWait'),
       caneHolding: n(liveData?.kpis?.caneHolding) || (wAvg(gateYard, 'avgYardWait') + wAvg(gateMill, 'avgDongaWait')),
+      caneHoldingCenter: n(liveData?.kpis?.caneHoldingCenter),
+      caneHoldingGate: n(liveData?.kpis?.caneHoldingGate),
       gate2: (() => {
         const modeCard = (modeMatch) => {
           const rows = gateYard.filter(x => modeMatch(x.mode));
@@ -2549,6 +2567,10 @@ export default function CanePerformanceDashboard(){
           })();
           const curCaneHolding = actualProcurementCards.caneHolding ?? proc?.caneHolding;
           const priorCaneHolding = prior?.kpis?.caneHolding;
+          const curCaneHoldingCenter = actualProcurementCards.caneHoldingCenter ?? proc?.caneHoldingCenter;
+          const priorCaneHoldingCenter = prior?.kpis?.caneHoldingCenter;
+          const curCaneHoldingGate = actualProcurementCards.caneHoldingGate ?? proc?.caneHoldingGate;
+          const priorCaneHoldingGate = prior?.kpis?.caneHoldingGate;
           const curDongaWait = actualProcurementCards.waCane ?? proc?.avgDongaWait;
           const curGateDonga = proc?.gateDongaHrs;
           const priorGateDonga = (() => {
@@ -2569,6 +2591,8 @@ export default function CanePerformanceDashboard(){
           const yardWaitDelta = pctChange(curYardWait, priorYardWait);
           const centerYardWaitDelta = pctChange(curCenterYardWait, priorCenterYardWait);
           const caneHoldDelta = pctChange(curCaneHolding, priorCaneHolding);
+          const caneHoldCenterDelta = pctChange(curCaneHoldingCenter, priorCaneHoldingCenter);
+          const caneHoldGateDelta = pctChange(curCaneHoldingGate, priorCaneHoldingGate);
           const gateDongaDelta = pctChange(curGateDonga, priorGateDonga);
           const centerDongaDelta = pctChange(curDongaWait, priorCenterDonga);
 
@@ -2608,6 +2632,12 @@ export default function CanePerformanceDashboard(){
                 caneHolding={curCaneHolding}
                 caneHoldDelta={caneHoldDelta}
                 priorCaneHolding={priorCaneHolding}
+                caneHoldingCenter={curCaneHoldingCenter}
+                caneHoldCenterDelta={caneHoldCenterDelta}
+                priorCaneHoldingCenter={priorCaneHoldingCenter}
+                caneHoldingGate={curCaneHoldingGate}
+                caneHoldGateDelta={caneHoldGateDelta}
+                priorCaneHoldingGate={priorCaneHoldingGate}
                 avgDongaWait={curDongaWait}
                 gateDonga={curGateDonga}
                 gateDongaDelta={gateDongaDelta}
@@ -2854,9 +2884,9 @@ export default function CanePerformanceDashboard(){
               iconBg: "#ccfbf1",
               rows: [
                 { label: "No. of Carts", value: g2 ? n(g2.cart18.trips).toLocaleString("en-IN") : "—" },
-                { label: "Min Yard Holding (Hrs)", value: g2 ? fmt(g2.cart18.minYardWait) : "—" },
-                { label: "Avg Yard Holding (Hrs)", value: g2 ? fmt(g2.cart18.avgYardWait) : "—" },
-                { label: "Max Yard Holding (Hrs)", value: g2 ? fmt(g2.cart18.maxYardWait) : "—" },
+                { label: "Min Yard Holding", value: g2 ? fmtHhMm(g2.cart18.minYardWait) : "—" },
+                { label: "Avg Yard Holding", value: g2 ? fmtHhMm(g2.cart18.avgYardWait) : "—" },
+                { label: "Max Yard Holding", value: g2 ? fmtHhMm(g2.cart18.maxYardWait) : "—" },
                 { label: "Exceeding Holding Time", value: g2 ? n((g2.cart18.devGateYard || 0) + (g2.cart18.devCenterYard || 0)).toLocaleString("en-IN") : "—" },
               ],
             },
@@ -2867,9 +2897,9 @@ export default function CanePerformanceDashboard(){
               iconBg: "#dbeafe",
               rows: [
                 { label: "No. of Trollies", value: g2 ? n(g2.trolly36.trips).toLocaleString("en-IN") : "—" },
-                { label: "Min Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly36.minYardWait) : "—" },
-                { label: "Avg Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly36.avgYardWait) : "—" },
-                { label: "Max Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly36.maxYardWait) : "—" },
+                { label: "Min Yard Holding", value: g2 ? fmtHhMm(g2.trolly36.minYardWait) : "—" },
+                { label: "Avg Yard Holding", value: g2 ? fmtHhMm(g2.trolly36.avgYardWait) : "—" },
+                { label: "Max Yard Holding", value: g2 ? fmtHhMm(g2.trolly36.maxYardWait) : "—" },
                 { label: "Exceeding Holding Time", value: g2 ? n((g2.trolly36.devGateYard || 0) + (g2.trolly36.devCenterYard || 0)).toLocaleString("en-IN") : "—" },
               ],
             },
@@ -2880,9 +2910,9 @@ export default function CanePerformanceDashboard(){
               iconBg: "#e0e7ff",
               rows: [
                 { label: "No. of Trollies", value: g2 ? n(g2.trolly45.trips).toLocaleString("en-IN") : "—" },
-                { label: "Min Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly45.minYardWait) : "—" },
-                { label: "Avg Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly45.avgYardWait) : "—" },
-                { label: "Max Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly45.maxYardWait) : "—" },
+                { label: "Min Yard Holding", value: g2 ? fmtHhMm(g2.trolly45.minYardWait) : "—" },
+                { label: "Avg Yard Holding", value: g2 ? fmtHhMm(g2.trolly45.avgYardWait) : "—" },
+                { label: "Max Yard Holding", value: g2 ? fmtHhMm(g2.trolly45.maxYardWait) : "—" },
                 { label: "Exceeding Holding Time", value: g2 ? n((g2.trolly45.devGateYard || 0) + (g2.trolly45.devCenterYard || 0)).toLocaleString("en-IN") : "—" },
               ],
             },
@@ -2893,9 +2923,9 @@ export default function CanePerformanceDashboard(){
               iconBg: "#ffedd5",
               rows: [
                 { label: "No. of Trollies", value: g2 ? n(g2.trolly63.trips).toLocaleString("en-IN") : "—" },
-                { label: "Min Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly63.minYardWait) : "—" },
-                { label: "Avg Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly63.avgYardWait) : "—" },
-                { label: "Max Yard Holding (Hrs)", value: g2 ? fmt(g2.trolly63.maxYardWait) : "—" },
+                { label: "Min Yard Holding", value: g2 ? fmtHhMm(g2.trolly63.minYardWait) : "—" },
+                { label: "Avg Yard Holding", value: g2 ? fmtHhMm(g2.trolly63.avgYardWait) : "—" },
+                { label: "Max Yard Holding", value: g2 ? fmtHhMm(g2.trolly63.maxYardWait) : "—" },
                 { label: "Exceeding Holding Time", value: g2 ? n((g2.trolly63.devGateYard || 0) + (g2.trolly63.devCenterYard || 0)).toLocaleString("en-IN") : "—" },
               ],
             },
@@ -2906,9 +2936,9 @@ export default function CanePerformanceDashboard(){
               iconBg: "#ede9fe",
               rows: [
                 { label: "No. of Trucks", value: g2 ? n(g2.truck99.trips).toLocaleString("en-IN") : "—" },
-                { label: "Min Yard Holding (Hrs)", value: g2 ? fmt(g2.truck99.minYardWait) : "—" },
-                { label: "Avg Yard Holding (Hrs)", value: g2 ? fmt(g2.truck99.avgYardWait) : "—" },
-                { label: "Max Yard Holding (Hrs)", value: g2 ? fmt(g2.truck99.maxYardWait) : "—" },
+                { label: "Min Yard Holding", value: g2 ? fmtHhMm(g2.truck99.minYardWait) : "—" },
+                { label: "Avg Yard Holding", value: g2 ? fmtHhMm(g2.truck99.avgYardWait) : "—" },
+                { label: "Max Yard Holding", value: g2 ? fmtHhMm(g2.truck99.maxYardWait) : "—" },
                 { label: "Exceeding Holding Time", value: g2 ? n((g2.truck99.devGateYard || 0) + (g2.truck99.devCenterYard || 0)).toLocaleString("en-IN") : "—" },
               ],
             },
@@ -2992,8 +3022,8 @@ export default function CanePerformanceDashboard(){
               />
               <Gate1KpiCard comparisonLabel={kpiCompareLabel} timeFilter={kpiTimeFilter}
                 dm={dm}
-                title="Avg Yard Holding (Hrs)"
-                value={avgHold != null ? fmt(avgHold) : "—"}
+                title="Avg Yard Holding"
+                value={avgHold != null ? fmtHhMm(avgHold) : "—"}
                 delta={pctChange(avgHold, priorAvgHold)}
                 lowerBetter
                 icon={Clock}
@@ -3002,8 +3032,8 @@ export default function CanePerformanceDashboard(){
               />
               <Gate1KpiCard comparisonLabel={kpiCompareLabel} timeFilter={kpiTimeFilter}
                 dm={dm}
-                title="Max Yard Holding (Hrs)"
-                value={maxHold != null ? fmt(maxHold) : "—"}
+                title="Max Yard Holding"
+                value={maxHold != null ? fmtHhMm(maxHold) : "—"}
                 delta={pctChange(maxHold, priorMaxHold)}
                 lowerBetter
                 icon={Activity}
@@ -3047,8 +3077,8 @@ export default function CanePerformanceDashboard(){
                       <LineChart data={holdingSeries}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={softGrid} />
                         <XAxis dataKey="date" tickLine={false} axisLine={false} tick={softTick} dy={8} interval="preserveStartEnd" />
-                        <YAxis tickLine={false} axisLine={false} tick={softTick} width={36} />
-                        <Tooltip formatter={(v) => fmt(v) + " Hrs"} {...TT(dm)} />
+                        <YAxis tickLine={false} axisLine={false} tick={softTick} width={44} tickFormatter={fmtHhMm} />
+                        <Tooltip formatter={(v) => fmtHhMm(v)} {...TT(dm)} />
                         <Legend verticalAlign="top" height={32} iconType="circle" wrapperStyle={{ fontSize: 10 }} />
                         <Line type="monotone" dataKey="c18" name="18 QCART" stroke="#14b8a6" strokeWidth={2} dot={false} connectNulls />
                         <Line type="monotone" dataKey="c36" name="36 QTROLLY" stroke="#3b82f6" strokeWidth={2} dot={false} connectNulls />
@@ -3063,8 +3093,8 @@ export default function CanePerformanceDashboard(){
                   <LineChart data={holdingSeries}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={softGrid} />
                     <XAxis dataKey="date" tickLine={false} axisLine={false} tick={softTick} dy={8} interval="preserveStartEnd" />
-                    <YAxis tickLine={false} axisLine={false} tick={softTick} width={36} />
-                    <Tooltip formatter={(v) => fmt(v) + " Hrs"} {...TT(dm)} />
+                    <YAxis tickLine={false} axisLine={false} tick={softTick} width={44} tickFormatter={fmtHhMm} />
+                    <Tooltip formatter={(v) => fmtHhMm(v)} {...TT(dm)} />
                     <Legend verticalAlign="top" height={32} iconType="circle" wrapperStyle={{ fontSize: 10 }} />
                     <Line type="monotone" dataKey="c18" name="18 QCART" stroke="#14b8a6" strokeWidth={2} dot={false} connectNulls />
                     <Line type="monotone" dataKey="c36" name="36 QTROLLY" stroke="#3b82f6" strokeWidth={2} dot={false} connectNulls />
@@ -3710,7 +3740,8 @@ export default function CanePerformanceDashboard(){
             .filter((h) => h.mode && h.mode !== "Total")
             .map((x) => ({
               mode: x.mode,
-              h: n(x.h),
+              // Prefer numeric hours; n("H:MM") is NaN → 0 and was emptying these KPIs.
+              h: x.hours != null ? n(x.hours) : n(x.h),
               color: gate1ModeColor(x.mode),
             }));
           const overallAvg = holdModes.length
@@ -3751,8 +3782,8 @@ export default function CanePerformanceDashboard(){
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
               <Gate1KpiCard comparisonLabel={kpiCompareLabel} timeFilter={kpiTimeFilter}
                 dm={dm}
-                title="Avg Holding Time (Hrs)"
-                value={overallAvg != null ? fmt(overallAvg) : "—"}
+                title="Avg Holding Time"
+                value={overallAvg != null ? fmtHhMm(overallAvg) : "—"}
                 delta={pctChange(overallAvg, priorOverall)}
                 lowerBetter
                 icon={Clock}
@@ -3764,7 +3795,7 @@ export default function CanePerformanceDashboard(){
                   key={m.mode}
                   dm={dm}
                   title={m.mode}
-                  value={fmt(m.h)}
+                  value={fmtHhMm(m.h)}
                   delta={pctChange(m.h, priorHoldByMode[m.mode])}
                   lowerBetter
                   icon={Clock}
@@ -3792,8 +3823,8 @@ export default function CanePerformanceDashboard(){
                       <LineChart data={holdingTrend}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={softGrid} />
                         <XAxis dataKey="date" tickLine={false} axisLine={false} tick={softTick} dy={8} interval="preserveStartEnd" />
-                        <YAxis tickLine={false} axisLine={false} tick={softTick} width={36} />
-                        <Tooltip formatter={(v) => fmt(v) + " Hrs"} {...TT(dm)} />
+                        <YAxis tickLine={false} axisLine={false} tick={softTick} width={44} tickFormatter={fmtHhMm} />
+                        <Tooltip formatter={(v) => fmtHhMm(v)} {...TT(dm)} />
                         <Legend verticalAlign="top" height={32} iconType="circle" wrapperStyle={{ fontSize: 10 }} />
                         <Line type="monotone" dataKey="v18" name="18 QCART" stroke="#14b8a6" strokeWidth={2} dot={false} connectNulls />
                         <Line type="monotone" dataKey="v36" name="36 QTROLLY" stroke="#3b82f6" strokeWidth={2} dot={false} connectNulls />
@@ -3809,8 +3840,8 @@ export default function CanePerformanceDashboard(){
                   <LineChart data={holdingTrend}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={softGrid} />
                     <XAxis dataKey="date" tickLine={false} axisLine={false} tick={softTick} dy={8} interval="preserveStartEnd" />
-                    <YAxis tickLine={false} axisLine={false} tick={softTick} width={36} />
-                    <Tooltip formatter={(v) => fmt(v) + " Hrs"} {...TT(dm)} />
+                    <YAxis tickLine={false} axisLine={false} tick={softTick} width={44} tickFormatter={fmtHhMm} />
+                    <Tooltip formatter={(v) => fmtHhMm(v)} {...TT(dm)} />
                     <Legend verticalAlign="top" height={32} iconType="circle" wrapperStyle={{ fontSize: 10 }} />
                     <Line type="monotone" dataKey="v18" name="18 QCART" stroke="#14b8a6" strokeWidth={2} dot={false} connectNulls />
                     <Line type="monotone" dataKey="v36" name="36 QTROLLY" stroke="#3b82f6" strokeWidth={2} dot={false} connectNulls />
@@ -3835,16 +3866,20 @@ export default function CanePerformanceDashboard(){
                   csvColumns: [
                     { key: "center", label: "Center" },
                     { key: "mode", label: "Mode" },
-                    { key: "h", label: "Holding Hrs" },
+                    { key: "h", label: "Holding Time" },
                     { key: "v", label: "Vehicles" },
                   ],
                   plot: (
                     <ResponsiveContainer width="100%" height="100%">
                       <ScatterChart margin={{ top: 12, right: 12, bottom: 8, left: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke={softGrid} />
-                        <XAxis dataKey="h" name="Holding (Hrs)" type="number" tickLine={false} axisLine={false} tick={softTick} />
+                        <XAxis dataKey="h" name="Holding Time" type="number" tickLine={false} axisLine={false} tick={softTick} tickFormatter={fmtHhMm} />
                         <YAxis dataKey="v" name="Vehicles" type="number" tickLine={false} axisLine={false} tick={softTick} width={40} />
-                        <Tooltip cursor={{ strokeDasharray: "3 3" }} {...TT(dm)} />
+                        <Tooltip
+                          cursor={{ strokeDasharray: "3 3" }}
+                          formatter={(v, name) => (name === "Holding Time" || name === "h" ? fmtHhMm(v) : v)}
+                          {...TT(dm)}
+                        />
                         <Legend verticalAlign="top" height={32} iconType="circle" wrapperStyle={{ fontSize: 10 }} />
                         {scatterModes.map((m) => (
                           <Scatter
@@ -3864,12 +3899,13 @@ export default function CanePerformanceDashboard(){
                     <CartesianGrid strokeDasharray="3 3" stroke={softGrid} />
                     <XAxis
                       dataKey="h"
-                      name="Holding (Hrs)"
+                      name="Holding Time"
                       type="number"
                       tickLine={false}
                       axisLine={false}
                       tick={softTick}
-                      label={{ value: "Holding Hrs", position: "insideBottom", offset: -2, fontSize: 10, fill: "#94a3b8" }}
+                      tickFormatter={fmtHhMm}
+                      label={{ value: "Holding Time", position: "insideBottom", offset: -2, fontSize: 10, fill: "#94a3b8" }}
                     />
                     <YAxis
                       dataKey="v"
@@ -3880,7 +3916,11 @@ export default function CanePerformanceDashboard(){
                       tick={softTick}
                       width={40}
                     />
-                    <Tooltip cursor={{ strokeDasharray: "3 3" }} {...TT(dm)} />
+                    <Tooltip
+                      cursor={{ strokeDasharray: "3 3" }}
+                      formatter={(v, name) => (name === "Holding Time" || name === "h" ? fmtHhMm(v) : v)}
+                      {...TT(dm)}
+                    />
                     <Legend verticalAlign="top" height={32} iconType="circle" wrapperStyle={{ fontSize: 10 }} />
                     {scatterModes.map((m) => (
                       <Scatter
@@ -3908,6 +3948,8 @@ export default function CanePerformanceDashboard(){
             loadingKpis={loadingBody}
             loadingBody={loadingBody}
             kpiSummary={liveData?.holdingSummary || null}
+            onDownload={handleLogisticsRecordsDownload}
+            downloading={recordsDownloading}
             rows={(liveData?.holdingByCenter || []).map((r) => ({
               name: r.center,
               time: n(r.holdingHrs),
@@ -3925,6 +3967,8 @@ export default function CanePerformanceDashboard(){
             loadingKpis={loadingBody}
             loadingBody={loadingBody}
             kpiSummary={liveData?.transitSummary || null}
+            onDownload={handleLogisticsRecordsDownload}
+            downloading={recordsDownloading}
             rows={(liveData?.transitByCenter || []).map((r) => ({
               name: r.center,
               time: n(r.transitHrs),
@@ -3948,6 +3992,8 @@ export default function CanePerformanceDashboard(){
               challanQty: liveData?.truckHoldSummary?.challanQty
                 ?? (liveData?.truckHoldByCenter || []).reduce((s, r) => s + n(r.challanQty), 0),
             }}
+            onDownload={handleLogisticsRecordsDownload}
+            downloading={recordsDownloading}
             rows={(liveData?.truckHoldByCenter || []).map((r) => ({
               name: r.center,
               time: n(r.holdingHrs),
