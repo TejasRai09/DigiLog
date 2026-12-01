@@ -20,7 +20,7 @@ async function isMssqlLiveEnabled() {
 
 const getGate1Data = async (req, res) => {
   try {
-    const { from, to, mode, center, challan, tab, pyFrom, pyTo } = req.query;
+    const { from, to, mode, center, challan, tab, pyFrom, pyTo, packs } = req.query;
 
     const useMssqlLive = await isMssqlLiveEnabled();
 
@@ -32,7 +32,20 @@ const getGate1Data = async (req, res) => {
       });
     }
 
-    const data = await getMysqlCanePerformanceData(from, to, { mode, center, challan, tab, pyFrom, pyTo });
+    const packList = String(packs || '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    const data = await getMysqlCanePerformanceData(from, to, {
+      mode,
+      center,
+      challan,
+      tab,
+      pyFrom,
+      pyTo,
+      packs: packList.length ? packList : undefined,
+    });
     res.json({
       ...data,
       dataSource: useMssqlLive ? 'live' : 'db',

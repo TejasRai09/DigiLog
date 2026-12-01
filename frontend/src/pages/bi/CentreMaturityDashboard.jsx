@@ -21,7 +21,6 @@ import { BI_DASHBOARDS } from '../../utils/activityPath';
 import {
   TrendingUp,
   TrendingDown,
-  Info,
   Award,
   Search,
   Wheat,
@@ -80,14 +79,6 @@ const TopTenBadge = ({ rank }) => {
     </span>
   );
 };
-
-const InfoBadge = ({ text, darkMode }) => (
-  <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium
-    ${darkMode ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-500'}`}>
-    <Info className="w-2.5 h-2.5" />
-    {text}
-  </div>
-);
 
 const formatVariance = (v) => {
   if (v == null || Number.isNaN(Number(v))) return null;
@@ -713,13 +704,6 @@ export default function CentreMaturityDashboard() {
               topRankMap={globalTopRankMap}
             />
           ))}
-        </div>
-
-        <div className="flex justify-center pt-2">
-          <InfoBadge
-            text={`Live DB Connection • Connected to MySQL centre_indent_data & centre_purchase_data`}
-            darkMode={darkMode}
-          />
         </div>
       </main>
     </div>

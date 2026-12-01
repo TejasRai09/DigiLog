@@ -570,40 +570,142 @@ async function runPack(name, ctx) {
       return { procurementFlow, holdingTrend, scatterData };
     }
     case 'holdingByCenter': {
-      const [rows] = await mysqlPool.execute(
-        `SELECT IFNULL(center,'Unknown') as center,
-          AVG(TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, tare_weighment_centre) / 60) as holdingHrs,
-          COUNT(purchy_no) as vehicles
-        FROM cnt_performance WHERE ${c.sql}
-        GROUP BY center ORDER BY center`,
-        c.params
-      );
-      return { holdingByCenter: rows };
+      // Overall = all modes per center; mode rows = 18/36/45/63 for Vehicle Holding 2 toggles.
+      // holdingSummary.avgHoldingHrs = purchy-level AVG (not AVG of center averages).
+      const holdHrs = `TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gross_weighment_centre) / 60.0`;
+      const holdOk = `vehicle_arrival_center IS NOT NULL
+        AND gross_weighment_centre IS NOT NULL
+        AND ${holdHrs} >= 0`;
+      const [[overall], [byMode], [summaryRows]] = await Promise.all([
+        mysqlPool.execute(
+          `SELECT IFNULL(center, 'Unknown') as center,
+            'Overall' as mode,
+            IFNULL(AVG(CASE WHEN ${holdOk} THEN ${holdHrs} END), 0) as holdingHrs,
+            COUNT(purchy_no) as vehicles
+          FROM cnt_performance WHERE ${c.sql}
+          GROUP BY center
+          ORDER BY center`,
+          c.params,
+        ),
+        mysqlPool.execute(
+          `SELECT IFNULL(center, 'Unknown') as center,
+            IFNULL(transport_mode, 'Unknown') as mode,
+            IFNULL(AVG(CASE WHEN ${holdOk} THEN ${holdHrs} END), 0) as holdingHrs,
+            COUNT(purchy_no) as vehicles
+          FROM cnt_performance
+          WHERE ${c.sql}
+            AND transport_mode IN ('18 QCART', '36 QTROLLY', '45 QTROLLY', '63 QTROLLY')
+          GROUP BY center, transport_mode
+          ORDER BY center, transport_mode`,
+          c.params,
+        ),
+        mysqlPool.execute(
+          `SELECT
+            IFNULL(AVG(CASE WHEN ${holdOk} THEN ${holdHrs} END), 0) as avgHoldingHrs,
+            COUNT(DISTINCT center) as centerCount,
+            COUNT(purchy_no) as vehicleCount
+          FROM cnt_performance WHERE ${c.sql}`,
+          c.params,
+        ),
+      ]);
+      const s = summaryRows[0] || {};
+      return {
+        holdingByCenter: [...overall, ...byMode],
+        holdingSummary: {
+          avgHoldingHrs: Number(s.avgHoldingHrs || 0),
+          centerCount: Number(s.centerCount || 0),
+          vehicleCount: Number(s.vehicleCount || 0),
+        },
+      };
     }
     case 'transit': {
-      const [rows] = await mysqlPool.execute(
-        `SELECT IFNULL(center,'Unknown') as center,
-          AVG(truck_transit_time) as transitHrs,
-          0 as dist,
-          COUNT(DISTINCT challan_no) as trips,
-          SUM(cane_qty_qtls) as challanQty
-        FROM cnt_performance WHERE ${c.sql}
-        GROUP BY center ORDER BY transitHrs DESC`,
-        c.params
-      );
-      return { transitByCenter: rows };
+      // Table = per-center AVG; KPI avg = row-level AVG (not AVG of center averages).
+      const [[rows], [summaryRows]] = await Promise.all([
+        mysqlPool.execute(
+          `SELECT IFNULL(center,'Unknown') as center,
+            IFNULL(AVG(truck_transit_time), 0) as transitHrs,
+            0 as dist,
+            COUNT(DISTINCT challan_no) as trips,
+            IFNULL(SUM(cane_qty_qtls), 0) as challanQty
+          FROM cnt_performance WHERE ${c.sql}
+          GROUP BY center
+          ORDER BY center`,
+          c.params,
+        ),
+        mysqlPool.execute(
+          `SELECT
+            IFNULL(AVG(truck_transit_time), 0) as avgTransitHrs,
+            COUNT(DISTINCT center) as centerCount,
+            IFNULL(SUM(cane_qty_qtls), 0) as challanQty
+          FROM cnt_performance WHERE ${c.sql}`,
+          c.params,
+        ),
+      ]);
+      const s = summaryRows[0] || {};
+      return {
+        transitByCenter: rows,
+        transitSummary: {
+          avgTransitHrs: Number(s.avgTransitHrs || 0),
+          centerCount: Number(s.centerCount || 0),
+          challanQty: Number(s.challanQty || 0),
+        },
+      };
     }
     case 'truckHold': {
-      const [rows] = await mysqlPool.execute(
-        `SELECT IFNULL(center,'Unknown') as center,
-          AVG(truck_holding_time_center) as holdingHrs,
-          COUNT(DISTINCT challan_no) as trips,
-          SUM(cane_qty_qtls) as challanQty
-        FROM cnt_performance WHERE ${c.sql}
-        GROUP BY center ORDER BY holdingHrs DESC`,
-        c.params
-      );
-      return { truckHoldByCenter: rows };
+      // Table: AVG of challan-max hours per center.
+      // KPI avg: same as Procurement truckHolding — AVG of challan-max hours at purchy-row grain.
+      const challanMaxJoin = `
+        LEFT JOIN (
+          SELECT challan_no AS hold_challan_no,
+                 challan_issue_time AS hold_issue_time,
+                 MAX(truck_holding_time_center_minutes) AS max_minutes
+          FROM cnt_performance
+          WHERE challan_no IS NOT NULL
+            AND truck_holding_time_center_minutes IS NOT NULL
+          GROUP BY challan_no, challan_issue_time
+        ) mx ON mx.hold_challan_no = cnt_performance.challan_no
+            AND mx.hold_issue_time <=> cnt_performance.challan_issue_time`;
+      const [[rows], [summaryRows]] = await Promise.all([
+        mysqlPool.execute(
+          `SELECT center,
+            IFNULL(AVG(challan_hold_hrs), 0) as holdingHrs,
+            COUNT(*) as trips,
+            IFNULL(SUM(challan_qty), 0) as challanQty
+          FROM (
+            SELECT IFNULL(center, 'Unknown') as center,
+              challan_no,
+              challan_issue_time,
+              MAX(truck_holding_time_center_minutes) / 60.0 as challan_hold_hrs,
+              SUM(cane_qty_qtls) as challan_qty
+            FROM cnt_performance
+            WHERE ${c.sql}
+              AND challan_no IS NOT NULL
+            GROUP BY center, challan_no, challan_issue_time
+          ) t
+          GROUP BY center
+          ORDER BY holdingHrs DESC`,
+          c.params,
+        ),
+        mysqlPool.execute(
+          `SELECT
+            IFNULL(AVG(mx.max_minutes / 60.0), 0) as avgHoldingHrs,
+            COUNT(DISTINCT center) as centerCount,
+            IFNULL(SUM(cane_qty_qtls), 0) as challanQty
+          FROM cnt_performance
+          ${challanMaxJoin}
+          WHERE ${c.sql}`,
+          c.params,
+        ),
+      ]);
+      const s = summaryRows[0] || {};
+      return {
+        truckHoldByCenter: rows,
+        truckHoldSummary: {
+          avgHoldingHrs: Number(s.avgHoldingHrs || 0),
+          centerCount: Number(s.centerCount || 0),
+          challanQty: Number(s.challanQty || 0),
+        },
+      };
     }
     case 'dbRows': {
       const [rows] = await mysqlPool.execute(
@@ -655,12 +757,15 @@ const EMPTY = {
   vehicleHandlingTrend: [],
   centerVehiclesByMode: [],
   holdingByCenter: [],
+  holdingSummary: null,
   holdingTrend: [],
   yardHoldingTrend: [],
   yardExceedTrend: [],
   scatterData: [],
   transitByCenter: [],
+  transitSummary: null,
   truckHoldByCenter: [],
+  truckHoldSummary: null,
 };
 
 /**
@@ -692,7 +797,8 @@ async function getMysqlCanePerformanceData(from, to, opts = {}) {
   const tab = opts.tab || 'procurement';
   const pyFrom = norm(opts.pyFrom);
   const pyTo = norm(opts.pyTo);
-  const packs = Array.isArray(opts.packs) && opts.packs.length ? opts.packs : packsForTab(tab);
+  const explicitPacks = Array.isArray(opts.packs) && opts.packs.length ? opts.packs : null;
+  const packs = explicitPacks || packsForTab(tab);
   const cacheKey = JSON.stringify({ ...filters, tab, packs, pyFrom, pyTo });
 
   const hit = cache.get(cacheKey);
@@ -709,7 +815,8 @@ async function getMysqlCanePerformanceData(from, to, opts = {}) {
 
   const t0 = Date.now();
   const parts = await Promise.all(packs.map((p) => runPack(p, ctx)));
-  const data = { ...EMPTY, dateRange };
+  // Partial pack requests must not fill EMPTY defaults — that would wipe other sections on merge.
+  const data = explicitPacks ? { dateRange } : { ...EMPTY, dateRange };
   for (const part of parts) Object.assign(data, part);
 
   // Previous-year window (same MTD/QTD/YTD shifted −1 year) for % change badges
