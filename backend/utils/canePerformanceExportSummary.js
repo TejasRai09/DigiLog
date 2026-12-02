@@ -13,7 +13,7 @@ const CANE_EXPORT_TABS = [
   { id: 'vehicle-holding', label: 'Center Vehicle Holding' },
   { id: 'vehicle-holding2', label: 'Vehicle Holding 2' },
   { id: 'truck-transit', label: 'Truck Transit' },
-  { id: 'truck-holding', label: 'Truck Holding' },
+  { id: 'truck-holding', label: 'Truck Holding at Center' },
 ];
 
 const MODE_ORDER = ['18 QCART', '36 QTROLLY', '45 QTROLLY', '63 QTROLLY', '99 QTROLLY', '99 QTRUCK'];

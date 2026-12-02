@@ -149,6 +149,8 @@ const BiKpiCard = ({
   displayValue,
   hideComparison = false,
   showDelta = true,
+  /** Formatted prior-period value shown on hover (e.g. "2:15", "12,450"). */
+  priorDisplay = '',
 }) => {
   const safeVal = Number.isFinite(Number(value)) ? Number(value) : 0;
   const safePy = Number.isFinite(Number(pyValue)) ? Number(pyValue) : 0;
@@ -156,6 +158,10 @@ const BiKpiCard = ({
   const isPositive = delta > 0;
   const isNeutral = Math.abs(delta) < 0.005;
   const isGood = inverseColor ? !isPositive : isPositive;
+  const compareHover =
+    priorDisplay
+      ? `${comparisonLabel ? `vs ${comparisonLabel}` : 'Prior'}: ${priorDisplay}${unit ? ` ${unit}` : ''}`
+      : undefined;
 
   const cardClasses = isDarkMode
     ? 'border-slate-700 bg-slate-800 shadow-slate-900/50'
@@ -205,9 +211,13 @@ const BiKpiCard = ({
         </div>
 
         {!hideComparison && (showDelta || comparisonLabel) && (
-          <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2">
+          <div
+            className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2"
+            title={compareHover}
+          >
             {showDelta && (
               <div
+                title={compareHover}
                 className={`inline-flex min-w-[76px] items-center justify-center gap-1 whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-bold tabular-nums ${
                   isNeutral
                     ? isDarkMode
@@ -233,7 +243,10 @@ const BiKpiCard = ({
               </div>
             )}
             {comparisonLabel && (
-              <span className={`min-w-0 truncate text-[10px] font-bold ${textClasses.vs}`}>
+              <span
+                title={compareHover}
+                className={`min-w-0 truncate text-[10px] font-bold ${textClasses.vs}`}
+              >
                 vs {comparisonLabel} {timeFilter}
               </span>
             )}
