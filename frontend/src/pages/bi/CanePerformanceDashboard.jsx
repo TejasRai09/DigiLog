@@ -676,8 +676,8 @@ const LogisticsCommandPanel = ({
   loadingBody = false,
   /** Optional plant-wide summary (e.g. purchy-level avg turnaround for Vehicle Holding 2). */
   kpiSummary = null,
-  onDownload = null,
-  downloading = false,
+  onDownloadCenter = null,
+  downloadingCenter = null,
 }) => {
   const cfg = LOGISTICS_CFG[mode] || LOGISTICS_CFG.centers;
   const [sla, setSla] = useState(cfg.defaultSla);
@@ -1058,23 +1058,6 @@ const LogisticsCommandPanel = ({
                 </button>
               ))}
             </div>
-            {onDownload && (
-              <button
-                type="button"
-                onClick={onDownload}
-                disabled={downloading}
-                title="Download Excel records for this tab"
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[10px] font-black border transition disabled:opacity-50
-                  ${dm
-                    ? "bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
-                    : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-sm"}`}
-              >
-                {downloading
-                  ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  : <Download className="w-3.5 h-3.5" />}
-                Excel
-              </button>
-            )}
           </div>
         </div>
 
@@ -1099,11 +1082,12 @@ const LogisticsCommandPanel = ({
                   {cfg.volumeLabel}
                 </th>
                 <th className="py-3 px-4 text-center">Action</th>
+                {onDownloadCenter ? <th className="py-3 px-4 text-center">Excel</th> : null}
               </tr>
             </thead>
             <tbody className={`divide-y text-[12px] ${dm ? "divide-slate-800 text-slate-300" : "divide-slate-100 text-slate-700"}`}>
               {!pageRows.length ? (
-                <tr><td colSpan={7} className="text-center py-12 text-slate-400">No records matching filters</td></tr>
+                <tr><td colSpan={onDownloadCenter ? 8 : 7} className="text-center py-12 text-slate-400">No records matching filters</td></tr>
               ) : pageRows.map((item) => (
                 <tr key={`${item.rank}-${item.name}`}
                   className={`transition cursor-pointer ${dm ? "hover:bg-slate-800/50" : "hover:bg-slate-50/80"}`}
@@ -1137,6 +1121,27 @@ const LogisticsCommandPanel = ({
                       <Eye className="w-4 h-4" />
                     </span>
                   </td>
+                  {onDownloadCenter ? (
+                    <td className="py-3 px-4 text-center">
+                      <button
+                        type="button"
+                        title={`Download Excel for ${item.name}`}
+                        disabled={Boolean(downloadingCenter)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDownloadCenter(item);
+                        }}
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[10px] font-black transition disabled:opacity-50
+                          ${dm
+                            ? "border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+                      >
+                        {downloadingCenter === item.name
+                          ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          : <Download className="w-3.5 h-3.5" />}
+                      </button>
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -1719,7 +1724,7 @@ export default function CanePerformanceDashboard(){
   const [autoRefreshInterval, setAutoRefreshInterval] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [recordsDownloading, setRecordsDownloading] = useState(false);
+  const [recordsDownloadingCenter, setRecordsDownloadingCenter] = useState(null);
   const exportMenuRef = useRef(null);
 
   React.useEffect(() => {
@@ -1755,26 +1760,30 @@ export default function CanePerformanceDashboard(){
     }
   }, [exporting, tab, fromDate, toDate, seasonMapping, dbMinDateStr, dbMaxDateStr]);
 
-  const handleLogisticsRecordsDownload = useCallback(async () => {
-    if (recordsDownloading) return;
-    setRecordsDownloading(true);
+  const handleLogisticsCenterDownload = useCallback(async (item) => {
+    const centerName = item?.name;
+    if (!centerName || recordsDownloadingCenter) return;
+    setRecordsDownloadingCenter(centerName);
     try {
+      // Prefer the row's mode band on Vehicle Holding 2; else use the toolbar mode filter.
+      const rowMode = item?.mode && item.mode !== 'Overall' ? item.mode : null;
+      const toolbarMode = modeFilter && modeFilter !== 'All' ? modeFilter : null;
       await exportCaneLogisticsRecords({
         tabId: tab,
         from: fromDate,
         to: toDate,
-        mode: modeFilter,
-        center: centerFilter,
+        mode: rowMode || toolbarMode,
+        center: centerName,
         challan: challanFilter,
       });
-      toast.success('Excel download started');
+      toast.success(`Excel download started for ${centerName}`);
     } catch (err) {
       console.error('Logistics records export failed:', err);
       toast.error(`Could not download Excel: ${err.message}`);
     } finally {
-      setRecordsDownloading(false);
+      setRecordsDownloadingCenter(null);
     }
-  }, [recordsDownloading, tab, fromDate, toDate, modeFilter, centerFilter, challanFilter]);
+  }, [recordsDownloadingCenter, tab, fromDate, toDate, modeFilter, challanFilter]);
 
 
 
@@ -3948,8 +3957,8 @@ export default function CanePerformanceDashboard(){
             loadingKpis={loadingBody}
             loadingBody={loadingBody}
             kpiSummary={liveData?.holdingSummary || null}
-            onDownload={handleLogisticsRecordsDownload}
-            downloading={recordsDownloading}
+            onDownloadCenter={handleLogisticsCenterDownload}
+            downloadingCenter={recordsDownloadingCenter}
             rows={(liveData?.holdingByCenter || []).map((r) => ({
               name: r.center,
               time: n(r.holdingHrs),
@@ -3967,8 +3976,8 @@ export default function CanePerformanceDashboard(){
             loadingKpis={loadingBody}
             loadingBody={loadingBody}
             kpiSummary={liveData?.transitSummary || null}
-            onDownload={handleLogisticsRecordsDownload}
-            downloading={recordsDownloading}
+            onDownloadCenter={handleLogisticsCenterDownload}
+            downloadingCenter={recordsDownloadingCenter}
             rows={(liveData?.transitByCenter || []).map((r) => ({
               name: r.center,
               time: n(r.transitHrs),
@@ -3992,8 +4001,8 @@ export default function CanePerformanceDashboard(){
               challanQty: liveData?.truckHoldSummary?.challanQty
                 ?? (liveData?.truckHoldByCenter || []).reduce((s, r) => s + n(r.challanQty), 0),
             }}
-            onDownload={handleLogisticsRecordsDownload}
-            downloading={recordsDownloading}
+            onDownloadCenter={handleLogisticsCenterDownload}
+            downloadingCenter={recordsDownloadingCenter}
             rows={(liveData?.truckHoldByCenter || []).map((r) => ({
               name: r.center,
               time: n(r.holdingHrs),

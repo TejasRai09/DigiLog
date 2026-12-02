@@ -867,9 +867,125 @@ const LOGISTICS_SHEET_NAME = {
   'truck-holding': 'Truck Holding',
 };
 
+function formatLogisticsExportDate(iso) {
+  const s = String(iso || '').slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!match) return s || '—';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${Number(match[3])}-${months[Number(match[2]) - 1]}-${match[1]}`;
+}
+
+/** Single-sheet center export with a title block, then column headers + rows. */
+async function writeLogisticsCenterSheet(workbook, {
+  name,
+  fields,
+  filters,
+  from,
+  to,
+  tabLabel,
+  centerName,
+  dataSource,
+  usedKeys,
+}) {
+  const columns = withBlueYellowGap(fields);
+  const sheet = workbook.addWorksheet(name, {
+    views: [{ state: 'frozen', ySplit: 6 }],
+  });
+  sheet.columns = columns.map((f, i) => ({
+    width: i === 0 ? Math.max(f.width || 12, 18) : i === 1 ? Math.max(f.width || 12, 36) : f.width,
+  }));
+
+  const lastCol = Math.max(columns.length, 2);
+  const lastLetter = columnLetter(lastCol - 1);
+  const dateLabel = `${formatLogisticsExportDate(from)} to ${formatLogisticsExportDate(to)}`;
+
+  const titleRow = sheet.addRow([`${tabLabel} — Center: ${centerName || 'All'}`]);
+  titleRow.height = 26;
+  sheet.mergeCells(`A1:${lastLetter}1`);
+  const titleCell = titleRow.getCell(1);
+  titleCell.font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
+  titleCell.fill = SHEET_TITLE_FILL;
+  titleCell.alignment = { vertical: 'middle', horizontal: 'left' };
+  for (let c = 1; c <= lastCol; c += 1) {
+    titleRow.getCell(c).fill = SHEET_TITLE_FILL;
+  }
+  titleRow.commit();
+
+  const metaRows = [
+    ['Center', centerName || 'All'],
+    ['Date range', dateLabel],
+    ['Transport mode', filters.mode || 'All'],
+    ['Source', dataSource || 'Database (MySQL)'],
+  ];
+  metaRows.forEach(([label, value], idx) => {
+    const rowNumber = idx + 2;
+    const row = sheet.addRow([label, value]);
+    row.height = 20;
+    sheet.mergeCells(`B${rowNumber}:${lastLetter}${rowNumber}`);
+    row.getCell(1).font = { bold: true };
+    row.getCell(1).fill = TITLE_FILL;
+    row.getCell(1).alignment = { vertical: 'middle' };
+    row.getCell(2).alignment = { vertical: 'middle', wrapText: true };
+    row.commit();
+  });
+
+  const header = sheet.addRow(columns.map((f) => fieldHeader(f)));
+  header.height = 60;
+  columns.forEach((f, i) => {
+    const cell = header.getCell(i + 1);
+    cell.font = { bold: true };
+    cell.fill = f.spacer ? undefined : headerFillFor(f, usedKeys);
+    cell.border = f.spacer ? undefined : HEADER_BORDER;
+    cell.alignment = HEADER_ALIGNMENT;
+  });
+  header.commit();
+  sheet.autoFilter = {
+    from: { row: 6, column: 1 },
+    to: { row: 6, column: columns.length },
+  };
+
+  const styles = columnStyles(columns);
+  const dataFields = columns.filter((f) => !f.spacer);
+  const select = dataFields.map((f, i) => `${f.sql} AS c${i}`).join(', ');
+  const sqlIndexByKey = new Map(dataFields.map((f, i) => [f.key, i]));
+  const days = await listDays('cnt_performance', 'report_date', cntWhere(filters));
+  let count = 0;
+  for (const day of days) {
+    const where = cntWhere({ ...filters, fromDate: day, toDate: day });
+    const [rows] = await mysqlPool.execute(
+      `SELECT ${select} FROM cnt_performance WHERE ${where.sql} ORDER BY id`,
+      where.params,
+    );
+    rows.forEach((raw) => {
+      const row = sheet.addRow([]);
+      const rowNumber = row.number;
+      columns.forEach((f, colIndex) => {
+        const cell = row.getCell(colIndex + 1);
+        if (f.spacer) {
+          cell.value = null;
+        } else if (f.formulaFrom) {
+          const sourceKeyIndex = sqlIndexByKey.get(f.formulaFrom);
+          const sourceColIndex = columns.findIndex((item) => item.key === f.formulaFrom);
+          const mins = cellValue(dataFields[sourceKeyIndex], raw[`c${sourceKeyIndex}`]);
+          const ref = `${columnLetter(sourceColIndex)}${rowNumber}`;
+          cell.value = mins == null ? null : { formula: `${ref}/60`, result: mins / 60 };
+        } else {
+          const sqlIndex = sqlIndexByKey.get(f.key);
+          cell.value = cellValue(f, raw[`c${sqlIndex}`]);
+        }
+        cell.style = styles[colIndex];
+      });
+      row.commit();
+    });
+    count += rows.length;
+  }
+  sheet.commit();
+  return count;
+}
+
 /**
  * Single-sheet center-records download for logistics tabs.
- * Respects current from/to/mode/center/challan filters.
+ * Requires a specific center so each row download is center-only.
  */
 async function streamLogisticsRecordsWorkbook(res, {
   tabId,
@@ -883,6 +999,11 @@ async function streamLogisticsRecordsWorkbook(res, {
   const keys = LOGISTICS_RECORD_KEYS[tabId];
   if (!keys) {
     const err = new Error('Download is only available for Vehicle Holding 2, Truck Transit, and Truck Holding.');
+    err.status = 400;
+    throw err;
+  }
+  if (!center || center === 'All') {
+    const err = new Error('Select a center row to download.');
     err.status = 400;
     throw err;
   }
@@ -902,12 +1023,13 @@ async function streamLogisticsRecordsWorkbook(res, {
   const filters = {
     fromDate: from,
     toDate: to,
-    mode: mode && mode !== 'All' ? mode : null,
-    center: center && center !== 'All' ? center : null,
+    mode: mode && mode !== 'All' && mode !== 'Overall' ? mode : null,
+    center,
     challan: challan || null,
   };
   const sheetName = LOGISTICS_SHEET_NAME[tabId] || 'Records';
-  const filename = `cane-${tabId}-${from}-to-${to}.xlsx`;
+  const safeCenter = String(center).replace(/[^\w\-]+/g, '_').slice(0, 40);
+  const filename = `cane-${tabId}-${safeCenter}-${from}-to-${to}.xlsx`;
   res.setHeader('Content-Type', XLSX_MIME);
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
 
@@ -916,16 +1038,15 @@ async function streamLogisticsRecordsWorkbook(res, {
     useStyles: true,
     useSharedStrings: false,
   });
-  // Tiny meta row on a second sheet is skipped — single sheet only, as requested.
-  void dataSource;
-  await writeRecordSheet(workbook, {
+  await writeLogisticsCenterSheet(workbook, {
     name: sheetName,
-    table: 'cnt_performance',
-    dateCol: 'report_date',
     fields,
-    whereFor: (fromDate, toDate) => cntWhere({ ...filters, fromDate, toDate }),
+    filters,
     from,
     to,
+    tabLabel: sheetName,
+    centerName: center,
+    dataSource,
     usedKeys: new Set(keys),
   });
   await workbook.commit();
