@@ -9,11 +9,11 @@ const CANE_EXPORT_TABS = [
   { id: 'gate1', label: 'Gate 1' },
   { id: 'gate2', label: 'Gate 2' },
   { id: 'center-purchase', label: 'Center Purchase' },
-  { id: 'vehicle-handling', label: 'Vehicle Handling' },
-  { id: 'vehicle-holding', label: 'Vehicle Holding' },
+  { id: 'vehicle-handling', label: 'Centre Vehicle Handling' },
+  { id: 'vehicle-holding', label: 'Center Vehicle Holding' },
   { id: 'vehicle-holding2', label: 'Vehicle Holding 2' },
   { id: 'truck-transit', label: 'Truck Transit' },
-  { id: 'truck-holding', label: 'Truck Holding' },
+  { id: 'truck-holding', label: 'Truck Holding at Center' },
 ];
 
 const MODE_ORDER = ['18 QCART', '36 QTROLLY', '45 QTROLLY', '63 QTROLLY', '99 QTROLLY', '99 QTRUCK'];
@@ -234,7 +234,14 @@ function buildGate2(data) {
   return [
     kpiSection([
       { label: `Total Vehicles ${NOS}`, value: sumOf(gate, 'vehicles') },
-      { label: `Avg Yard Holding ${HRS}`, value: meanPositive(gate.map((row) => row.avgYardHrs)) },
+      {
+        label: `Avg Yard Holding ${HRS}`,
+        value: (() => {
+          const total = sumOf(gate, 'vehicles');
+          if (!total) return null;
+          return gate.reduce((sum, row) => sum + num(row.avgYardHrs) * num(row.vehicles), 0) / total;
+        })(),
+      },
       {
         label: `Max Yard Holding ${HRS}`,
         value: gate.length ? Math.max(...gate.map((row) => num(row.maxYardHrs))) : null,

@@ -1,5 +1,7 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Info, Maximize2, Minimize2 } from "lucide-react";
+import { decimalHoursToHhMm } from "../../utils/formatHours";
 
 /* ==================================================================
    Cut to Crush Process KPIs — 2D process map.
@@ -22,9 +24,7 @@ function cellStr(value) {
 }
 
 function hrs(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return "—";
-  return n.toFixed(2);
+  return decimalHoursToHhMm(value);
 }
 
 function intFmt(value) {
@@ -117,36 +117,91 @@ function Change({ delta, compareLabel, priorValue, upIsGood = false, suffix = ""
 }
 
 function InfoTip({ text, title, lines, align = "right", className = "" }) {
-  const pos = align === "center" ? "left-1/2 -translate-x-1/2" : align === "left" ? "left-0" : "right-0";
+  const anchorRef = useRef(null);
+  const [active, setActive] = useState(false);
+  const [pos, setPos] = useState(null);
   const aria = title
     ? [title, ...(Array.isArray(lines) ? lines : [])].filter(Boolean).join(". ")
     : text;
+
+  const updatePos = useCallback(() => {
+    const el = anchorRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const tipW = Math.min(380, window.innerWidth - 24);
+    const spaceAbove = rect.top;
+    const placeBelow = spaceAbove < 100;
+    let left;
+    if (align === "left") left = Math.max(12, rect.left);
+    else if (align === "center") left = Math.min(Math.max(12, rect.left + rect.width / 2 - tipW / 2), window.innerWidth - tipW - 12);
+    else left = Math.min(rect.right, window.innerWidth - 12) - tipW;
+    left = Math.max(12, Math.min(left, window.innerWidth - tipW - 12));
+    setPos({
+      top: placeBelow ? rect.bottom + 8 : rect.top - 8,
+      left,
+      placeBelow,
+      tipW,
+    });
+  }, [align]);
+
+  useEffect(() => {
+    if (!active) {
+      setPos(null);
+      return undefined;
+    }
+    updatePos();
+    window.addEventListener("scroll", updatePos, true);
+    window.addEventListener("resize", updatePos);
+    return () => {
+      window.removeEventListener("scroll", updatePos, true);
+      window.removeEventListener("resize", updatePos);
+    };
+  }, [active, updatePos]);
+
+  const tip = active && pos && createPortal(
+    <span
+      role="tooltip"
+      className="pointer-events-none fixed rounded-[10px] bg-[#12372a] px-[14px] py-[9px] text-left text-[#ffffff] shadow-[0_10px_24px_rgba(18,55,42,0.28)]"
+      style={{
+        zIndex: 9999,
+        top: pos.top,
+        left: pos.left,
+        width: "max-content",
+        maxWidth: pos.tipW,
+        transform: pos.placeBelow ? "none" : "translateY(-100%)",
+      }}
+    >
+      {title ? (
+        <span className="flex flex-col gap-[6px]">
+          <span className="text-[16px] font-extrabold leading-[1.3]">{title}</span>
+          {Array.isArray(lines) && lines.length > 0 && (
+            <span className="flex flex-col gap-[3px] text-[13px] font-semibold leading-[1.35] text-[#d7e6db]">
+              {lines.map((line) => (
+                <span key={line}>{line}</span>
+              ))}
+            </span>
+          )}
+        </span>
+      ) : (
+        <span className="whitespace-pre-line text-[16px] font-bold leading-[1.35]">{text}</span>
+      )}
+    </span>,
+    document.body,
+  );
+
   return (
     <span
+      ref={anchorRef}
       tabIndex={0}
       aria-label={aria}
-      className={`group relative inline-flex cursor-help items-center text-[#2f7d4a] outline-none hover:text-[#12372a] focus:text-[#12372a] ${className}`}
+      className={`inline-flex cursor-help items-center text-[#2f7d4a] outline-none hover:text-[#12372a] focus:text-[#12372a] ${className}`}
+      onMouseEnter={() => setActive(true)}
+      onMouseLeave={() => setActive(false)}
+      onFocus={() => setActive(true)}
+      onBlur={() => setActive(false)}
     >
       <Info className="h-[15px] w-[15px]" strokeWidth={2.4} />
-      <span
-        role="tooltip"
-        className={`pointer-events-none invisible absolute bottom-full z-30 mb-[8px] w-max max-w-[380px] rounded-[10px] bg-[#12372a] px-[14px] py-[9px] text-left text-[#ffffff] opacity-0 shadow-[0_10px_24px_rgba(18,55,42,0.28)] transition-opacity duration-150 group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100 ${pos}`}
-      >
-        {title ? (
-          <span className="flex flex-col gap-[6px]">
-            <span className="text-[16px] font-extrabold leading-[1.3]">{title}</span>
-            {Array.isArray(lines) && lines.length > 0 && (
-              <span className="flex flex-col gap-[3px] text-[13px] font-semibold leading-[1.35] text-[#d7e6db]">
-                {lines.map((line) => (
-                  <span key={line}>{line}</span>
-                ))}
-      </span>
-            )}
-          </span>
-        ) : (
-          <span className="whitespace-pre-line text-[16px] font-bold leading-[1.35]">{text}</span>
-        )}
-      </span>
+      {tip}
     </span>
   );
 }
@@ -388,6 +443,12 @@ function Canvas({
   caneHolding,
   caneHoldDelta,
   caneHoldPrior,
+  caneHoldingCenter,
+  caneHoldCenterDelta,
+  caneHoldCenterPrior,
+  caneHoldingGate,
+  caneHoldGateDelta,
+  caneHoldGatePrior,
   gateDonga,
   gateDongaDelta,
   gateDongaPrior,
@@ -578,12 +639,11 @@ function Canvas({
       <section className="absolute left-[190px] top-[736px] z-[1] hover:z-[20] box-border flex h-[106px] w-[410px] flex-col items-center justify-center gap-[2px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] px-[18px] py-[8px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
         <h2 className="m-0 flex items-center gap-[7px] text-[14px] font-bold text-[#55675c]">
           <Clock size={16} color="#c0271c" />
-          Truck Holding at Center
+          Avg. Truck Holding Time at Center
           <InfoTip text={"Gross Weighment at Center to Challan Issue at Center\n(Center trucks only)"} align="center" />
         </h2>
         <div className="flex items-baseline gap-[6px]">
           <span className="text-[40px] font-extrabold leading-[46px] text-[#12372a] tabular-nums">{truckHolding}</span>
-          <span className="text-[15px] font-bold text-[#55675c]">hrs</span>
         </div>
         <Change
           delta={truckHoldDelta}
@@ -629,7 +689,6 @@ function Canvas({
         </div>
             <div className="flex items-baseline gap-[4px]">
               <span className="text-[20px] font-extrabold leading-[26px] text-[#12372a] tabular-nums">{avgCenterWait}</span>
-              <span className="text-[12px] font-bold text-[#55675c]">hrs</span>
             </div>
           </div>
           <Change
@@ -689,12 +748,11 @@ function Canvas({
           <div>
           <h2 className="m-0 flex items-center gap-[6px] text-[12px] font-bold leading-[15px] text-[#55675c]">
             <Clock size={13} color="#2f7d4a" />
-            Center Trucks Waiting at Yard
+            Avg. Yard Holding Time – Center Trucks
             <InfoTip text={"Katchha Token at Yard to Gross weighment at mill gate\n(Center trucks only)\nVehicles = count of Purchy No."} align="left" />
           </h2>
           <div className="flex items-baseline gap-[4px]">
             <span className="text-[28px] font-extrabold leading-[32px] text-[#12372a] tabular-nums">{avgCenterYardWait}</span>
-            <span className="text-[13px] font-bold text-[#55675c]">hrs</span>
             </div>
           <div className="mt-[2px] text-[12px] font-bold tabular-nums text-[#55675c]">
             {centerYardVehicles} trucks
@@ -736,7 +794,7 @@ function Canvas({
       <section className="absolute left-[1030px] top-[742px] z-[1] hover:z-[20] box-border flex h-[178px] w-[252px] flex-col items-center justify-center gap-[8px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] p-[18px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
         <h2 className="m-0 flex items-center gap-[7px] text-[14px] font-bold text-[#55675c]">
           <Clock size={16} color="#c0271c" />
-          Waiting Time
+          Avg. Yard Holding Time (Center Trucks)
           <InfoTip
             text={"Vehicle-weighted avg of farmers vehicles + center trucks yard wait"}
             align="center"
@@ -744,7 +802,6 @@ function Canvas({
         </h2>
         <div className="flex items-baseline gap-[6px]">
           <span className="text-[54px] font-extrabold leading-[62px] text-[#12372a] tabular-nums">{avgYardWait}</span>
-          <span className="text-[15px] font-bold text-[#55675c]">hrs</span>
         </div>
         <Change
           delta={yardWaitDelta}
@@ -765,7 +822,7 @@ function Canvas({
       <section className="absolute left-[1534px] top-[150px] z-[1] hover:z-[20] box-border flex h-[250px] w-[306px] flex-col rounded-[18px] border border-t-[5px] border-[#cfe0d2] border-t-[#2f7d4a] bg-[#ffffff] px-[20px] pb-[8px] pt-[18px] shadow-[0_10px_26px_rgba(18,55,42,0.1)]">
         <h3 className="[margin:0_0_8px] flex items-center gap-[9px] text-[19px] font-extrabold text-[#12372a]">
           <Clock size={21} color="#2f7d4a" />
-          Time at Donga
+          Avg. Time at Donga
         </h3>
         <div className="flex flex-1 items-center justify-between gap-[8px]">
           <div className="flex items-center gap-[6px] text-[14px] font-bold text-[#55675c]">
@@ -775,7 +832,6 @@ function Canvas({
           <div className="flex flex-col items-end gap-[2px]">
             <div className="flex items-baseline gap-[6px]">
               <span className="text-[52px] font-extrabold leading-[62px] text-[#12372a] tabular-nums">{gateDonga}</span>
-              <span className="text-[15px] font-bold text-[#55675c]">hrs</span>
             </div>
             <Change
               delta={gateDongaDelta}
@@ -794,7 +850,6 @@ function Canvas({
           <div className="flex flex-col items-end gap-[2px]">
             <div className="flex items-baseline gap-[6px]">
               <span className="text-[52px] font-extrabold leading-[62px] text-[#12372a] tabular-nums">{centerDonga}</span>
-              <span className="text-[15px] font-bold text-[#55675c]">hrs</span>
             </div>
             <Change
               delta={centerDongaDelta}
@@ -921,31 +976,68 @@ function Canvas({
         Weighment Gate
       </div>
 
-      {/* Cane holding time */}
-      <section className="absolute left-[1534px] top-[678px] z-[1] hover:z-[20] box-border flex h-[248px] w-[306px] flex-col items-center justify-center gap-[14px] rounded-[18px] border border-t-[5px] border-[#cfe0d2] border-t-[#c7851b] bg-[#ffffff] p-[24px] shadow-[0_10px_26px_rgba(18,55,42,0.1)]">
-        <h2 className="m-0 flex items-center gap-[9px] text-[19px] font-extrabold text-[#12372a]">
-          <Clock size={21} color="#a96c0c" />
+      {/* Cane holding time — overall + center + gate */}
+      <section className="absolute left-[1534px] top-[678px] z-[1] hover:z-[20] box-border flex h-[248px] w-[306px] flex-col rounded-[18px] border border-t-[5px] border-[#cfe0d2] border-t-[#c7851b] bg-[#ffffff] px-[16px] pb-[8px] pt-[12px] shadow-[0_10px_26px_rgba(18,55,42,0.1)]">
+        <h2 className="m-0 mb-[4px] flex items-center gap-[7px] text-[15px] font-extrabold text-[#12372a]">
+          <Clock size={17} color="#a96c0c" />
           Cane-weighted Holding Time
           <InfoTip
-            title="Cane-weighted avg holding time (farmers vehicles + center trucks)"
+            title="Cane-qty weighted holding time"
             lines={[
-              "Farmers holding: Katchha Token at Yard → Gross at mill gate",
-              "Center holding: Katchha Token at Center → Gross at mill gate",
+              "Gate: Katchha Token at Yard → Gross at mill gate",
+              "Center: Katchha Token at Center → Gross at mill gate",
+              "Overall: center trucks + farmer vehicles",
             ]}
             align="right"
           />
         </h2>
-        <div className="flex items-baseline gap-[8px]">
-          <span className="text-[76px] font-extrabold leading-[90px] text-[#12372a] tabular-nums">{caneHolding}</span>
-          <span className="text-[18px] font-bold text-[#55675c]">hrs</span>
+        <div className="flex flex-1 items-center justify-between gap-[8px]">
+          <div className="flex items-center gap-[6px] text-[13px] font-bold text-[#55675c]">
+            <span>Gate vehicles</span>
+            <InfoTip text={"Katchha Token at Yard → Gross at mill gate"} align="left" />
+          </div>
+          <div className="flex flex-col items-end gap-[1px]">
+            <span className="text-[34px] font-extrabold leading-[38px] text-[#12372a] tabular-nums">{caneHoldingGate}</span>
+            <Change
+              delta={caneHoldGateDelta}
+              compareLabel={compareLabel}
+              priorValue={caneHoldGatePrior}
+              suffix=" vs PY"
+              className="rounded-[10px] px-[8px] py-[2px] text-[11px] font-extrabold"
+            />
+          </div>
         </div>
-        <Change
-          delta={caneHoldDelta}
-          compareLabel={compareLabel}
-          priorValue={caneHoldPrior}
-          suffix=" vs PY"
-          className="rounded-[16px] px-[16px] py-[6px] text-[15px] font-extrabold"
-        />
+        <div className="flex flex-1 items-center justify-between gap-[8px] border-t border-t-[#e8dcc0]">
+          <div className="flex items-center gap-[6px] text-[13px] font-bold text-[#55675c]">
+            <span>Center vehicles</span>
+            <InfoTip text={"Katchha Token at Center → Gross at mill gate"} align="left" />
+          </div>
+          <div className="flex flex-col items-end gap-[1px]">
+            <span className="text-[34px] font-extrabold leading-[38px] text-[#12372a] tabular-nums">{caneHoldingCenter}</span>
+            <Change
+              delta={caneHoldCenterDelta}
+              compareLabel={compareLabel}
+              priorValue={caneHoldCenterPrior}
+              suffix=" vs PY"
+              className="rounded-[10px] px-[8px] py-[2px] text-[11px] font-extrabold"
+            />
+          </div>
+        </div>
+        <div className="flex flex-1 items-center justify-between gap-[8px] border-t border-t-[#e8dcc0]">
+          <div className="flex items-center gap-[6px] text-[13px] font-bold text-[#55675c]">
+            <span>Overall</span>
+          </div>
+          <div className="flex flex-col items-end gap-[1px]">
+            <span className="text-[34px] font-extrabold leading-[38px] text-[#12372a] tabular-nums">{caneHolding}</span>
+            <Change
+              delta={caneHoldDelta}
+              compareLabel={compareLabel}
+              priorValue={caneHoldPrior}
+              suffix=" vs PY"
+              className="rounded-[10px] px-[8px] py-[2px] text-[11px] font-extrabold"
+            />
+          </div>
+        </div>
       </section>
 
       {/* Moving cane carrier and rotating mill rollers */}
@@ -1000,7 +1092,7 @@ function Canvas({
 
 function priorHrsLabel(value) {
   const formatted = hrs(value);
-  return formatted === "—" ? null : `${formatted} hrs`;
+  return formatted === "—" ? null : formatted;
 }
 
 function priorTripsLabel(value) {
@@ -1031,6 +1123,12 @@ function ProcurementCutToCrushScene({
   caneHolding,
   caneHoldDelta,
   priorCaneHolding,
+  caneHoldingCenter,
+  caneHoldCenterDelta,
+  priorCaneHoldingCenter,
+  caneHoldingGate,
+  caneHoldGateDelta,
+  priorCaneHoldingGate,
   avgDongaWait,
   gateDonga,
   gateDongaDelta,
@@ -1047,7 +1145,7 @@ function ProcurementCutToCrushScene({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const farmTable = useMemo(
-    () => splitTable(centerVehRows, ["Mode", "Vehicles", "Cane (Q)", "Farmer Vehicle\nHolding Time (Hrs)"], ["mode", "veh", "cane", "time"]),
+    () => splitTable(centerVehRows, ["Mode", "Vehicles", "Cane (Q)", "Avg. Farmer Vehicle\nHolding Time"], ["mode", "veh", "cane", "time"]),
     [centerVehRows],
   );
   const yardTable = useMemo(
@@ -1126,6 +1224,12 @@ function ProcurementCutToCrushScene({
             caneHolding={hrs(caneHolding)}
             caneHoldDelta={caneHoldDelta}
             caneHoldPrior={priorHrsLabel(priorCaneHolding)}
+            caneHoldingCenter={hrs(caneHoldingCenter)}
+            caneHoldCenterDelta={caneHoldCenterDelta}
+            caneHoldCenterPrior={priorHrsLabel(priorCaneHoldingCenter)}
+            caneHoldingGate={hrs(caneHoldingGate)}
+            caneHoldGateDelta={caneHoldGateDelta}
+            caneHoldGatePrior={priorHrsLabel(priorCaneHoldingGate)}
             gateDonga={hrs(gateDonga)}
             gateDongaDelta={gateDongaDelta}
             gateDongaPrior={priorHrsLabel(priorGateDonga)}

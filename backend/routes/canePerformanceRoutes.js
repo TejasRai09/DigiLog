@@ -15,6 +15,7 @@ router.get('/database', caneController.getGate1Data);
 router.get('/mill-performance', caneController.getGate1Data);
 router.get('/brix-sampling', caneController.getBrixSamplingData);
 router.get('/export', caneController.exportSeasonWorkbook);
+router.get('/export-records', caneController.exportLogisticsRecords);
 router.post('/sync-live', caneController.triggerLiveSync);
 
 module.exports = router;

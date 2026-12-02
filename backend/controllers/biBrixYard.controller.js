@@ -178,7 +178,8 @@ function mkStats(currRow, prevRow, brixThreshold) {
     const isUp = lowerBetter
       ? (variance == null ? true : variance <= 0)
       : (change == null ? true : change >= 0);
-    return { value: curr || 0, change, variance, isUp };
+    const pyValue = hasCompare ? (parseFloat(prev) || 0) : null;
+    return { value: curr || 0, pyValue, change, variance, isUp };
   };
 
   return {
@@ -249,10 +250,19 @@ async function queryYardTrend(clause, params, { date, from, seasonLabel } = {}) 
   const threshold = sanitizeThreshold(await getBrixThreshold({ date, from, seasonLabel }));
   const [rows] = await pool.query(
     `SELECT
-      \`Date\`                                                           AS date,
+      DATE_FORMAT(\`Date\`, '%Y-%m-%d')                                 AS date,
       COUNT(*)                                                           AS totalSamples,
       SUM(CASE WHEN \`MiddleBrix\` > ${threshold} THEN 1 ELSE 0 END)     AS countAbove18,
-      ROUND(AVG(\`MiddleBrix\`), 2)                                     AS avgBrix
+      ROUND(
+        SUM(CASE WHEN \`MiddleBrix\` > ${threshold} THEN 1 ELSE 0 END)
+        / NULLIF(COUNT(*), 0) * 100, 1)                                AS pctBrixGt18,
+      ROUND(AVG(\`MiddleBrix\`), 2)                                     AS avgBrix,
+      ROUND(
+        SUM(CASE WHEN \`DiseasedCane\` = 'Yes' THEN 1 ELSE 0 END)
+        / NULLIF(COUNT(*), 0) * 100, 1)                                AS pctDiseased,
+      ROUND(
+        SUM(CASE WHEN \`StaleCane\` = 'Yes' THEN 1 ELSE 0 END)
+        / NULLIF(COUNT(*), 0) * 100, 1)                                AS pctStale
     FROM \`brix_yard_sampling\`
     ${clause}
     GROUP BY \`Date\`

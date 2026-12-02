@@ -134,7 +134,8 @@ function mkStats(currRow, prevRow, brixThreshold) {
     const isUp = lowerBetter
       ? (variance == null ? true : variance <= 0)
       : (change == null ? true : change >= 0);
-    return { value: curr || 0, change, variance, isUp };
+    const pyValue = hasCompare ? (parseFloat(prev) || 0) : null;
+    return { value: curr || 0, pyValue, change, variance, isUp };
   };
 
   return {
@@ -221,14 +222,24 @@ async function loadFieldStatsBundle(query, clause, params, effectiveFrom, effect
   };
 }
 
-async function queryFieldBrixTrend(clause, params) {
+async function queryFieldBrixTrend(clause, params, threshold = 18) {
+  const t = Number(threshold);
+  const safeT = Number.isFinite(t) && t > 0 ? t : 18;
   const [rows] = await pool.query(
     `SELECT
       DATE_FORMAT(\`Date\`, '%Y-%m-%d') AS date,
       COUNT(*)                         AS totalSamples,
       ROUND(AVG(\`TopBrix\`), 2)        AS topBrix,
       ROUND(AVG(\`MiddleBrix\`), 2)     AS midBrix,
-      ROUND(AVG(\`BottomBrix\`), 2)     AS bottomBrix
+      ROUND(AVG(\`BottomBrix\`), 2)     AS bottomBrix,
+      ROUND(AVG(
+        CASE WHEN \`BottomBrix\` > 0
+             THEN \`TopBrix\` / \`BottomBrix\`
+             ELSE NULL END
+      ), 2)                            AS avgMaturity,
+      ROUND(
+        SUM(CASE WHEN \`BottomBrix\` < ${safeT} THEN 1 ELSE 0 END)
+        / NULLIF(COUNT(*), 0) * 100, 1) AS pctBottomBrixLt18
     FROM \`brix_field_sampling\`
     ${clause}
     GROUP BY \`Date\`
@@ -370,6 +381,11 @@ const getFieldDashboard = async (req, res) => {
     }
 
     const { clause, params, effectiveFrom, effectiveTo } = await buildWhere(req.query);
+    const brixThreshold = await getBrixThreshold({
+      date: effectiveTo || req.query.to,
+      from: effectiveFrom || req.query.from,
+      seasonLabel: req.query.baseSeason,
+    });
     const [
       statsBundle,
       trend,
@@ -381,7 +397,7 @@ const getFieldDashboard = async (req, res) => {
       testTypes,
     ] = await Promise.all([
       loadFieldStatsBundle(req.query, clause, params, effectiveFrom, effectiveTo),
-      queryFieldBrixTrend(clause, params),
+      queryFieldBrixTrend(clause, params, brixThreshold),
       queryFieldConditionTrend(req.query),
       queryFieldCropCondition(clause, params),
       queryFieldBySoilType(req.query),
@@ -409,8 +425,13 @@ const getFieldDashboard = async (req, res) => {
 
 const getFieldBrixTrend = async (req, res) => {
   try {
-    const { clause, params } = await buildWhere(req.query);
-    res.json(await queryFieldBrixTrend(clause, params));
+    const { clause, params, effectiveFrom, effectiveTo } = await buildWhere(req.query);
+    const brixThreshold = await getBrixThreshold({
+      date: effectiveTo || req.query.to,
+      from: effectiveFrom || req.query.from,
+      seasonLabel: req.query.baseSeason,
+    });
+    res.json(await queryFieldBrixTrend(clause, params, brixThreshold));
   } catch (err) {
     console.error('[bi/brix-field/brix-trend]', err);
     res.status(500).json({ message: 'Could not load field trend data.' });

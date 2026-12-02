@@ -1,7 +1,10 @@
 const { syncLiveCaneData, getLastSyncInfo } = require('../services/caneLiveSyncService');
 const { getMysqlCanePerformanceData } = require('./canePerformanceMysql');
 const { pool: mysqlPool } = require('../config/mysql');
-const { streamCaneSeasonWorkbook } = require('../utils/canePerformanceExport');
+const {
+  streamCaneSeasonWorkbook,
+  streamLogisticsRecordsWorkbook,
+} = require('../utils/canePerformanceExport');
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -20,7 +23,7 @@ async function isMssqlLiveEnabled() {
 
 const getGate1Data = async (req, res) => {
   try {
-    const { from, to, mode, center, challan, tab, pyFrom, pyTo } = req.query;
+    const { from, to, mode, center, challan, tab, pyFrom, pyTo, packs } = req.query;
 
     const useMssqlLive = await isMssqlLiveEnabled();
 
@@ -32,7 +35,20 @@ const getGate1Data = async (req, res) => {
       });
     }
 
-    const data = await getMysqlCanePerformanceData(from, to, { mode, center, challan, tab, pyFrom, pyTo });
+    const packList = String(packs || '')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    const data = await getMysqlCanePerformanceData(from, to, {
+      mode,
+      center,
+      challan,
+      tab,
+      pyFrom,
+      pyTo,
+      packs: packList.length ? packList : undefined,
+    });
     res.json({
       ...data,
       dataSource: useMssqlLive ? 'live' : 'db',
@@ -114,10 +130,43 @@ const triggerLiveSync = async (req, res) => {
   }
 };
 
+const exportLogisticsRecords = async (req, res) => {
+  const { tab, from, to, mode, center, challan } = req.query;
+  if (!ISO_DATE.test(String(from || '')) || !ISO_DATE.test(String(to || ''))) {
+    return res.status(400).json({ error: 'from and to must be YYYY-MM-DD.' });
+  }
+  try {
+    const useMssqlLive = await isMssqlLiveEnabled();
+    if (useMssqlLive) {
+      const sync = await syncLiveCaneData({ force: false });
+      if (sync?.success === false) {
+        console.warn('[canePerformance] Records export continuing on last synced data:', sync.error);
+      }
+    }
+    await streamLogisticsRecordsWorkbook(res, {
+      tabId: tab || 'vehicle-holding2',
+      from,
+      to,
+      mode,
+      center,
+      challan,
+      dataSource: useMssqlLive ? 'Live airacanedb (MSSQL sync)' : 'Database (MySQL)',
+    });
+  } catch (err) {
+    console.error('Error exporting logistics records:', err);
+    if (!res.headersSent) {
+      res.status(err.status || 500).json({ error: err.message });
+    } else {
+      res.destroy(err);
+    }
+  }
+};
+
 module.exports = {
   triggerLiveSync,
   getGate1Data,
   exportSeasonWorkbook,
+  exportLogisticsRecords,
   getGate2Data: async (req, res) => res.json({}),
   getCenterPurchaseData: async (req, res) => res.json({}),
   getMillPerformanceData: async (req, res) => res.json({}),

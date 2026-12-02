@@ -4,6 +4,7 @@ import { MdArrowBack, MdGrass } from 'react-icons/md';
 import BiDashboardHeader from '../../components/bi/BiDashboardHeader';
 import { BiKeyMetricBox, BiFilterBarLayout, BiCurrentSeasonChip } from '../../components/bi/BiLayoutElements';
 import BiKpiCard from '../../components/bi/BiKpiCard';
+import BiInfoTooltip from '../../components/bi/BiInfoTooltip';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -54,47 +55,6 @@ import ChartCardToolbar from '../../components/bi/ChartCardToolbar';
 import BiChartExpandModal from '../../components/bi/BiChartExpandModal';
 import CompareRangeBadge from '../../components/bi/CompareRangeBadge';
 
-// ─── FIELD MOCK DATA (unchanged) ────────────────────────────────
-const fieldBrixTrendData = [
-  { date: 'Jan 24', topBrix: 18.2, midBrix: 19.1, bottomBrix: 19.5 },
-  { date: 'Feb 24', topBrix: 19.5, midBrix: 20.2, bottomBrix: 20.8 },
-  { date: 'Mar 24', topBrix: 20.1, midBrix: 20.5, bottomBrix: 21.0 },
-  { date: 'Apr 24', topBrix: 19.8, midBrix: 20.1, bottomBrix: 20.6 },
-  { date: 'May 24', topBrix: 17.2, midBrix: 17.8, bottomBrix: 18.2 },
-  { date: 'Jun 24', topBrix: 14.1, midBrix: 14.5, bottomBrix: 15.0 },
-  { date: 'Jul 24', topBrix: 11.5, midBrix: 11.8, bottomBrix: 12.1 },
-  { date: 'Aug 24', topBrix: 8.2, midBrix: 8.5, bottomBrix: 8.9 },
-  { date: 'Sep 24', topBrix: 5.1, midBrix: 5.4, bottomBrix: 5.7 },
-  { date: 'Oct 24', topBrix: 3.2, midBrix: 3.5, bottomBrix: 3.8 },
-  { date: 'Nov 24', topBrix: 18.9, midBrix: 19.87, bottomBrix: 20.4 },
-];
-
-const cropConditionData = [
-  { name: 'Good', value: 2140, color: '#3b82f6' },
-  { name: 'Diseased', value: 0, color: '#93c5fd' },
-];
-
-const soilTypeMaturityData = [
-  { soil: 'Loam', samples: 1800, maturity: 0.967 },
-  { soil: 'Sandy Loam', samples: 450, maturity: 0.981 },
-  { soil: 'Sandy', samples: 120, maturity: 0.917 },
-  { soil: 'Clay', samples: 90, maturity: 0.930 },
-];
-
-const landAreaMaturityData = [
-  { name: 'Lowland', value: 49.29, maturity: 0.96, color: '#1d4ed8' },
-  { name: 'Upland', value: 50.71, maturity: 0.99, color: '#60a5fa' },
-];
-
-const cropVarietyData = [
-  { variety: 'CO0238', samples: 1400, maturity: 0.97 },
-  { variety: 'CO0118', samples: 400, maturity: 0.99 },
-  { variety: 'COLK94184', samples: 180, maturity: 0.94 },
-  { variety: 'Others', samples: 160, maturity: 0.96 },
-  { variety: 'COS8272', samples: 30, maturity: 0.97 },
-  { variety: 'COPK5191', samples: 20, maturity: 0.88 },
-];
-
 // ─── Yard condition colours (Power BI palette) ───────────────────
 const CONDITION_COLORS = {
   Clean: '#3b82f6',
@@ -135,23 +95,23 @@ const CustomChartTooltip = ({ active, payload, label, darkMode }) => {
 
 // ─── MetricCard (used in Field tab) ─────────────────────────────
 const MetricCard = ({ title, value, unit, change, changeText, isNegative, sparklineData, sparklineKey, sparklineColor = '#3b82f6', subtitle }) => (
-  <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 sm:p-3 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between">
-    <div>
+  <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 sm:p-3 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between overflow-hidden min-w-0">
+    <div className="min-w-0">
       <div className="flex items-center justify-between mb-1">
         <span className="text-sm font-semibold text-slate-600 dark:text-slate-400 tracking-wide uppercase flex items-center gap-1">
           {title}
           <Info className="w-3 h-3 text-slate-400 cursor-pointer hover:text-slate-600" />
         </span>
       </div>
-      <div className="flex items-baseline justify-between gap-1 mt-0.5">
-        <div className="flex items-baseline gap-1">
+      <div className="flex items-baseline justify-between gap-1 mt-0.5 min-w-0">
+        <div className="flex items-baseline gap-1 min-w-0">
           <span className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">{value}</span>
           {unit && <span className="text-[13px] font-semibold text-slate-600 dark:text-slate-400">{unit}</span>}
         </div>
         {sparklineData && (
-          <div className="w-16 sm:w-20 h-7">
+          <div className="w-16 sm:w-20 h-7 shrink-0 overflow-hidden">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={sparklineData}>
+              <AreaChart data={sparklineData} margin={{ top: 2, right: 2, left: 2, bottom: 2 }}>
                 <defs>
                   <linearGradient id={`sparkGrad-${sparklineKey}`} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor={sparklineColor} stopOpacity={0.4} />
@@ -217,11 +177,28 @@ const ChangeBadge = ({ change, variance, isUp, label }) => {
 function DashboardFit({ children, layoutKey }) {
   const hostRef = useRef(null);
   const innerRef = useRef(null);
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   useLayoutEffect(() => {
     const host = hostRef.current;
     const inner = innerRef.current;
     if (!host || !inner) return undefined;
+
+    // Mobile/tablet: natural stack + scroll so KPI/charts stay readable (no fit-scale).
+    if (isMobile) {
+      inner.style.transform = 'none';
+      inner.style.width = '';
+      inner.style.transformOrigin = '';
+      return undefined;
+    }
 
     const fit = () => {
       const hostH = host.clientHeight;
@@ -240,11 +217,14 @@ function DashboardFit({ children, layoutKey }) {
     const ro = new ResizeObserver(fit);
     ro.observe(host);
     return () => ro.disconnect();
-  }, [layoutKey]);
+  }, [layoutKey, isMobile]);
 
   return (
-    <div ref={hostRef} className="absolute inset-0 overflow-hidden">
-      <div ref={innerRef} className="px-3 py-2 sm:px-4">
+    <div
+      ref={hostRef}
+      className={`absolute inset-0 ${isMobile ? 'overflow-x-hidden overflow-y-auto' : 'overflow-hidden'}`}
+    >
+      <div ref={innerRef} className="px-3 py-2 pb-8 sm:px-4 lg:pb-2">
         {children}
       </div>
     </div>
@@ -467,6 +447,8 @@ export default function BrixSamplingDashboard() {
   const kpiTimeFilter = rangePreset === 'Custom' ? '' : rangePreset;
   const compareBadgeLabel = kpiCompareLabel ? `vs ${kpiCompareLabel}` : undefined;
 
+  const cardPeriodInfo = useCallback((metric) => String(metric || '').trim(), []);
+
   // ─── Field live-data state ──────────────────────────────────────
   const [fieldTestType, setFieldTestType] = useState('All');
   const [testTypes, setTestTypes] = useState([]);
@@ -679,7 +661,7 @@ export default function BrixSamplingDashboard() {
             isDarkMode={darkMode}
             help
           />
-          <div className="flex items-center gap-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-4">
             <BiCurrentSeasonChip toDate={dateTo} seasonMapping={seasonMapping} isDarkMode={darkMode} />
             <BiKeyMetricBox
               value={activeTab === 'field' ? (fieldStats?.totalSamples?.value ?? 0) : (yardStats?.totalSamples?.value ?? 0)}
@@ -829,16 +811,17 @@ export default function BrixSamplingDashboard() {
               <div className="flex flex-col gap-2.5">
 
                 {/* ── Top KPI Row ── */}
-                <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div className="shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
                   <BiKpiCard
                     title="AVG MID BRIX %"
-                    value={parseFloat(fieldStats?.avgMidBrix?.value ?? 19.46)}
-                    pyValue={parseFloat(fieldStats?.avgMidBrix?.pyValue ?? 0)}
+                    value={parseFloat(fieldStats?.avgMidBrix?.value ?? 0)}
+                    pyValue={fieldStats?.avgMidBrix?.pyValue != null ? Number(fieldStats.avgMidBrix.pyValue) : undefined}
                     unit="%"
+                    definition={cardPeriodInfo('Average Middle Brix % from field samples.')}
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
-                    chartData={fieldTrend.length ? fieldTrend : fieldBrixTrendData}
+                    chartData={fieldTrend}
                     dataKey="midBrix"
                     chartType="area"
                     chartColor="#10b981"
@@ -846,43 +829,46 @@ export default function BrixSamplingDashboard() {
                   />
                   <BiKpiCard
                     title="AVERAGE MATURITY"
-                    value={parseFloat(fieldStats?.avgMaturity?.value ?? 1.0)}
-                    pyValue={parseFloat(fieldStats?.avgMaturity?.pyValue ?? 0)}
+                    value={parseFloat(fieldStats?.avgMaturity?.value ?? 0)}
+                    pyValue={fieldStats?.avgMaturity?.pyValue != null ? Number(fieldStats.avgMaturity.pyValue) : undefined}
                     unit="ratio"
+                    definition={cardPeriodInfo('Average maturity ratio (Top Brix ÷ Bottom Brix) from field samples.')}
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
-                    chartData={fieldTrend.length ? fieldTrend : fieldBrixTrendData}
-                    dataKey="midBrix"
+                    chartData={fieldTrend}
+                    dataKey="avgMaturity"
                     chartType="line"
                     chartColor="#6366f1"
                     formatValue={(v) => v.toFixed(2)}
                   />
                   <BiKpiCard
                     title="TOTAL SAMPLES"
-                    value={parseFloat(fieldStats?.totalSamples?.value ?? 2645)}
-                    pyValue={parseFloat(fieldStats?.totalSamples?.pyValue ?? 0)}
+                    value={parseFloat(fieldStats?.totalSamples?.value ?? 0)}
+                    pyValue={fieldStats?.totalSamples?.pyValue != null ? Number(fieldStats.totalSamples.pyValue) : undefined}
                     unit="samples"
+                    definition={cardPeriodInfo('Count of field brix sampling records.')}
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
-                    chartData={fieldTrend.length ? fieldTrend : fieldBrixTrendData}
-                    dataKey="midBrix"
+                    chartData={fieldTrend}
+                    dataKey="totalSamples"
                     chartType="area"
                     chartColor="#3b82f6"
                     formatValue={(v) => Math.round(v).toLocaleString()}
                   />
                   <BiKpiCard
                     title={`BOTTOM BRIX < ${fieldStats?.brixThreshold ?? 18}%`}
-                    value={parseFloat(fieldStats?.pctBottomBrixLt18?.value ?? 17.0)}
-                    pyValue={parseFloat(fieldStats?.pctBottomBrixLt18?.pyValue ?? 0)}
+                    value={parseFloat(fieldStats?.pctBottomBrixLt18?.value ?? 0)}
+                    pyValue={fieldStats?.pctBottomBrixLt18?.pyValue != null ? Number(fieldStats.pctBottomBrixLt18.pyValue) : undefined}
                     unit="%"
                     inverseColor
+                    definition={cardPeriodInfo(`% of field samples with Bottom Brix below ${fieldStats?.brixThreshold ?? 18}.`)}
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
-                    chartData={fieldTrend.length ? fieldTrend : fieldBrixTrendData}
-                    dataKey="bottomBrix"
+                    chartData={fieldTrend}
+                    dataKey="pctBottomBrixLt18"
                     chartType="area"
                     chartColor="#f59e0b"
                     formatValue={(v) => v.toFixed(1)}
@@ -890,19 +876,23 @@ export default function BrixSamplingDashboard() {
                 </div>
 
                 {/* ── Top Main Section Row (Brix Trend Across Sections + Crop Health & Land Classification) ── */}
-                <div className="grid h-[300px] grid-cols-1 gap-2.5 lg:grid-cols-12">
+                <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-12 lg:h-[300px]">
 
                   {/* Left: Brix Trend Across Plant Sections (~60% / col-span-7) */}
-                  <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3 shadow-sm flex flex-col justify-between">
-                    <div className="flex items-center justify-between mb-1">
-                      <div>
-                        <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  <div className="lg:col-span-7 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3 shadow-sm flex flex-col justify-between min-h-[260px] lg:min-h-0">
+                    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between mb-1">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+                          <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
                           Brix Trend Across Plant Sections
+                          <BiInfoTooltip
+                            definition={cardPeriodInfo('Daily average Top / Middle / Bottom Brix from field samples.')}
+                            isDarkMode={darkMode}
+                          />
                         </h3>
                         <p className="text-[13px] text-slate-500 dark:text-slate-400">Top, Middle &amp; Bottom cane stalk sweetness</p>
                       </div>
-                      <div className="flex items-center gap-3 text-[13px] font-bold">
+                      <div className="flex flex-wrap items-center gap-2 text-[12px] sm:text-[13px] font-bold shrink-0">
                         <span className="flex items-center gap-1 text-amber-500"><span className="w-2 h-2 rounded-full bg-amber-500"></span>Bottom</span>
                         <span className="flex items-center gap-1 text-emerald-500"><span className="w-2 h-2 rounded-full bg-emerald-500"></span>Middle</span>
                         <span className="flex items-center gap-1 text-indigo-500"><span className="w-2 h-2 rounded-full bg-indigo-500"></span>Top</span>
@@ -911,7 +901,7 @@ export default function BrixSamplingDashboard() {
                           compact
                           isDarkMode={darkMode}
                           onExpand={() => {
-                            const rows = fieldTrend.length ? fieldTrend : fieldBrixTrendData;
+                            const rows = fieldTrend;
                             openBrixChart({
                               title: 'Brix Trend Across Plant Sections',
                               data: rows,
@@ -939,9 +929,9 @@ export default function BrixSamplingDashboard() {
                         />
                       </div>
                     </div>
-                    <div className="flex-1 min-h-[140px] w-full">
+                    <div className="flex-1 min-h-[200px] w-full lg:min-h-[140px]">
                       <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={fieldTrend.length ? fieldTrend : fieldBrixTrendData} margin={{ top: 5, right: 10, left: -25, bottom: 0 }}>
+                        <LineChart data={fieldTrend} margin={{ top: 5, right: 10, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.5} />
                           <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} />
                           <YAxis tickLine={false} tick={{ fontSize: 12, fill: tickColor }} domain={[0, 35]} />
@@ -955,13 +945,17 @@ export default function BrixSamplingDashboard() {
                   </div>
 
                   {/* Right: Crop Health & Land Classification (Divided Vertically into 2 Side-by-Side Cards) */}
-                  <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 lg:min-h-0">
                     {/* Left Vertical Card: Crop Standing & Health */}
-                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex flex-col justify-between min-h-0">
+                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex flex-col justify-between min-h-[260px] lg:min-h-0">
                       <div className="flex items-center justify-between mb-0.5">
                         <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
                           <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0"></span>
                           Crop Standing
+                          <BiInfoTooltip
+                            definition={cardPeriodInfo('Field sample counts by crop condition (Good / Diseased).')}
+                            isDarkMode={darkMode}
+                          />
                         </h3>
                         <div className="flex items-center gap-1">
                           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">HEALTH</span>
@@ -970,7 +964,7 @@ export default function BrixSamplingDashboard() {
                             compact
                             isDarkMode={darkMode}
                             onExpand={() => {
-                              const rows = fieldCropCond.length ? fieldCropCond : cropConditionData;
+                              const rows = fieldCropCond;
                               openBrixChart({
                                 title: 'Crop Standing',
                                 data: rows,
@@ -997,11 +991,22 @@ export default function BrixSamplingDashboard() {
                         </div>
                       </div>
 
+                      {(() => {
+                        const cropTotal = fieldCropCond.reduce((s, r) => s + (Number(r.value) || 0), 0);
+                        const goodRow = fieldCropCond.find((r) => String(r.name || r.condition || '').toLowerCase() === 'good');
+                        const diseasedRow = fieldCropCond.find((r) => String(r.name || r.condition || '').toLowerCase() === 'diseased');
+                        const goodCount = Number(goodRow?.value) || 0;
+                        const diseasedCount = Number(diseasedRow?.value) || 0;
+                        const goodPct = cropTotal > 0 ? (goodCount / cropTotal) * 100 : 0;
+                        const diseasedPct = cropTotal > 0 ? (diseasedCount / cropTotal) * 100 : 0;
+                        const fmtCount = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 1 : 2).replace(/\.?0+$/, '')}K` : String(n));
+                        return (
+                          <>
                       <div className="flex-1 w-full relative flex items-center justify-center min-h-[175px] sm:min-h-[190px]">
                         <ResponsiveContainer width="100%" height="100%">
                           <PieChart>
-                            <Pie data={fieldCropCond.length ? fieldCropCond : cropConditionData} cx="50%" cy="50%" innerRadius={62} outerRadius={95} dataKey="value">
-                              {(fieldCropCond.length ? fieldCropCond : cropConditionData).map((entry, i) => (
+                            <Pie data={fieldCropCond.length ? fieldCropCond : [{ name: 'None', value: 1, color: '#e2e8f0' }]} cx="50%" cy="50%" innerRadius={62} outerRadius={95} dataKey="value">
+                              {(fieldCropCond.length ? fieldCropCond : [{ color: '#e2e8f0' }]).map((entry, i) => (
                                 <Cell key={`cc-${i}`} fill={entry.color || '#3b82f6'} />
                               ))}
                             </Pie>
@@ -1009,29 +1014,38 @@ export default function BrixSamplingDashboard() {
                           </PieChart>
                         </ResponsiveContainer>
                         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                          <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white">99.8%</span>
-                          <span className="text-[13px] font-bold text-emerald-600">Good</span>
+                          <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+                            {cropTotal > 0 ? `${goodPct.toFixed(1)}%` : '0%'}
+                          </span>
+                          <span className="text-[13px] font-bold text-emerald-600">{cropTotal > 0 ? 'Good' : 'No data'}</span>
                         </div>
                       </div>
 
                       <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 space-y-1 text-[12px] font-bold">
                         <div className="flex items-center justify-between p-1 rounded bg-slate-50 dark:bg-slate-800/50">
                           <span className="text-slate-500 font-medium">Good:</span>
-                          <span className="text-blue-600 font-extrabold">2.64K (99.8%)</span>
+                          <span className="text-blue-600 font-extrabold">{fmtCount(goodCount)} ({goodPct.toFixed(1)}%)</span>
                         </div>
                         <div className="flex items-center justify-between p-1 rounded bg-slate-50 dark:bg-slate-800/50">
                           <span className="text-slate-500 font-medium">Diseased:</span>
-                          <span className="text-rose-600 font-extrabold">4 (0.2%)</span>
+                          <span className="text-rose-600 font-extrabold">{fmtCount(diseasedCount)} ({diseasedPct.toFixed(1)}%)</span>
                         </div>
                       </div>
+                          </>
+                        );
+                      })()}
                     </div>
 
                     {/* Right Vertical Card: Land Topography */}
-                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex flex-col justify-between min-h-0">
+                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex flex-col justify-between min-h-[260px] lg:min-h-0">
                       <div className="flex items-center justify-between mb-0.5">
                         <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
                           <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0"></span>
                           Land Topography
+                          <BiInfoTooltip
+                            definition={cardPeriodInfo('Field sample counts by land type (Upland / Lowland).')}
+                            isDarkMode={darkMode}
+                          />
                         </h3>
                         <div className="flex items-center gap-1">
                           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">TYPE</span>
@@ -1040,7 +1054,7 @@ export default function BrixSamplingDashboard() {
                             compact
                             isDarkMode={darkMode}
                             onExpand={() => {
-                              const rows = fieldLandType.length ? fieldLandType : landAreaMaturityData;
+                              const rows = fieldLandType;
                               openBrixChart({
                                 title: 'Land Topography',
                                 data: rows,
@@ -1067,11 +1081,26 @@ export default function BrixSamplingDashboard() {
                         </div>
                       </div>
 
+                      {(() => {
+                        const landTotal = fieldLandType.reduce((s, r) => s + (Number(r.value) || Number(r.samples) || 0), 0);
+                        const findLand = (label) => fieldLandType.find((r) => String(r.name || '').toLowerCase().includes(label));
+                        const upland = findLand('upland');
+                        const lowland = findLand('lowland');
+                        const uplandCount = Number(upland?.value ?? upland?.samples) || 0;
+                        const lowlandCount = Number(lowland?.value ?? lowland?.samples) || 0;
+                        const uplandPct = landTotal > 0 ? (uplandCount / landTotal) * 100 : 0;
+                        const lowlandPct = landTotal > 0 ? (lowlandCount / landTotal) * 100 : 0;
+                        const fmtCount = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 1 : 2).replace(/\.?0+$/, '')}K` : String(n));
+                        const pieRows = fieldLandType.length
+                          ? fieldLandType
+                          : [{ name: 'None', value: 1, color: '#e2e8f0' }];
+                        return (
+                          <>
                       <div className="flex-1 w-full flex items-center justify-center min-h-[175px] sm:min-h-[190px]">
                         <ResponsiveContainer width="100%" height="100%">
                           <PieChart>
-                            <Pie data={fieldLandType.length ? fieldLandType : landAreaMaturityData} cx="50%" cy="50%" outerRadius={95} dataKey="value">
-                              {(fieldLandType.length ? fieldLandType : landAreaMaturityData).map((entry, i) => (
+                            <Pie data={pieRows} cx="50%" cy="50%" outerRadius={95} dataKey="value">
+                              {pieRows.map((entry, i) => (
                                 <Cell key={`lt-${i}`} fill={entry.color || (i === 0 ? '#6366f1' : '#06b6d4')} />
                               ))}
                             </Pie>
@@ -1083,31 +1112,38 @@ export default function BrixSamplingDashboard() {
                       <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 space-y-1 text-[12px] font-bold">
                         <div className="flex items-center justify-between p-1 rounded bg-slate-50 dark:bg-slate-800/50">
                           <span className="text-slate-500 font-medium">Upland:</span>
-                          <span className="text-indigo-600 font-extrabold">80% (2.12K)</span>
+                          <span className="text-indigo-600 font-extrabold">{uplandPct.toFixed(0)}% ({fmtCount(uplandCount)})</span>
                         </div>
                         <div className="flex items-center justify-between p-1 rounded bg-slate-50 dark:bg-slate-800/50">
                           <span className="text-slate-500 font-medium">Lowland:</span>
-                          <span className="text-cyan-600 font-extrabold">20% (526)</span>
+                          <span className="text-cyan-600 font-extrabold">{lowlandPct.toFixed(0)}% ({fmtCount(lowlandCount)})</span>
                         </div>
                       </div>
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
 
                 {/* ── Bottom Grid Row (3 Columns: Hydration Trend, Soil Type Combo, Variety Combo) ── */}
-                <div className="shrink-0 grid grid-cols-1 md:grid-cols-12 gap-2.5 h-[220px] sm:h-[240px] lg:h-[260px]">
+                <div className="shrink-0 grid grid-cols-1 gap-2.5 md:grid-cols-12 lg:h-[260px]">
 
                   {/* Col 1: Brix Trend - Hydration & Field Condition (~45% / col-span-5) */}
-                  <div className="md:col-span-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex flex-col justify-between min-h-0">
-                    <div className="flex items-center justify-between mb-0.5">
-                      <div>
-                        <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-cyan-500"></span>
+                  <div className="md:col-span-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex flex-col justify-between min-h-[240px] lg:min-h-0">
+                    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between mb-0.5">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-cyan-500 shrink-0"></span>
                           Brix Trend - Hydration &amp; Field Condition
+                          <BiInfoTooltip
+                            definition={cardPeriodInfo('Daily mid-brix by field hydration (No Water / Waterlogged / Avg).')}
+                            isDarkMode={darkMode}
+                          />
                         </h3>
                         <p className="text-[12px] text-slate-500 dark:text-slate-400">Impact of Waterlogged vs Regular Irrigation</p>
                       </div>
-                      <div className="flex items-center gap-2 text-[12px] font-bold">
+                      <div className="flex flex-wrap items-center gap-2 text-[12px] font-bold shrink-0">
                         <span className="text-amber-500">■ No Water</span>
                         <span className="text-slate-400">-- Avg</span>
                         <span className="text-cyan-500">■ Waterlogged</span>
@@ -1141,7 +1177,7 @@ export default function BrixSamplingDashboard() {
                         />
                       </div>
                     </div>
-                    <div className="flex-1 w-full min-h-0">
+                    <div className="flex-1 w-full min-h-[180px] lg:min-h-0">
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={fieldCondTrend} margin={{ top: 2, right: 10, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.5} />
@@ -1157,17 +1193,23 @@ export default function BrixSamplingDashboard() {
                   </div>
 
                   {/* Col 2: Maturity by Soil Type (~27% / col-span-3) */}
-                  <div className="md:col-span-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex flex-col justify-between min-h-0">
-                    <div className="flex items-center justify-between mb-0.5">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Maturity by Soil Type</h3>
-                      <div className="flex items-center gap-1">
+                  <div className="md:col-span-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex flex-col justify-between min-h-[240px] lg:min-h-0">
+                    <div className="flex flex-wrap items-center justify-between gap-1 mb-0.5">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1">
+                        Maturity by Soil Type
+                        <BiInfoTooltip
+                          definition={cardPeriodInfo('Sample count and average maturity by soil type.')}
+                          isDarkMode={darkMode}
+                        />
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-1">
                         <span className="text-[12px] text-slate-400">Count &amp; Ratio</span>
                         <CompareRangeBadge label={kpiCompareLabel} isDarkMode={darkMode} />
                         <ChartCardToolbar
                           compact
                           isDarkMode={darkMode}
                           onExpand={() => {
-                            const rows = fieldSoilType.length ? fieldSoilType : soilTypeMaturityData;
+                            const rows = fieldSoilType;
                             openBrixChart({
                               title: 'Maturity by Soil Type',
                               data: rows,
@@ -1194,9 +1236,9 @@ export default function BrixSamplingDashboard() {
                         />
                       </div>
                     </div>
-                    <div className="flex-1 w-full min-h-0">
+                    <div className="flex-1 w-full min-h-[180px] lg:min-h-0">
                       <ResponsiveContainer width="100%" height="100%">
-                        <ComposedChart data={fieldSoilType.length ? fieldSoilType : soilTypeMaturityData} margin={{ top: 4, right: 0, left: -25, bottom: 0 }}>
+                        <ComposedChart data={fieldSoilType} margin={{ top: 4, right: 0, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.5} />
                           <XAxis dataKey="soil" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} />
                           <YAxis yAxisId="left" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} />
@@ -1210,17 +1252,23 @@ export default function BrixSamplingDashboard() {
                   </div>
 
                   {/* Col 3: Maturity by Crop Variety (~28% / col-span-4) */}
-                  <div className="md:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex flex-col justify-between min-h-0">
-                    <div className="flex items-center justify-between mb-0.5">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">Maturity by Crop Variety</h3>
-                      <div className="flex items-center gap-1">
+                  <div className="md:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex flex-col justify-between min-h-[240px] lg:min-h-0">
+                    <div className="flex flex-wrap items-center justify-between gap-1 mb-0.5">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1">
+                        Maturity by Crop Variety
+                        <BiInfoTooltip
+                          definition={cardPeriodInfo('Sample count and average maturity by crop variety.')}
+                          isDarkMode={darkMode}
+                        />
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-1">
                         <span className="text-[12px] text-slate-400">Cultivars</span>
                         <CompareRangeBadge label={kpiCompareLabel} isDarkMode={darkMode} />
                         <ChartCardToolbar
                           compact
                           isDarkMode={darkMode}
                           onExpand={() => {
-                            const rows = fieldVariety.length ? fieldVariety : cropVarietyData;
+                            const rows = fieldVariety;
                             openBrixChart({
                               title: 'Maturity by Crop Variety',
                               data: rows,
@@ -1247,9 +1295,9 @@ export default function BrixSamplingDashboard() {
                         />
                       </div>
                     </div>
-                    <div className="flex-1 w-full min-h-0">
+                    <div className="flex-1 w-full min-h-[180px] lg:min-h-0">
                       <ResponsiveContainer width="100%" height="100%">
-                        <ComposedChart data={fieldVariety.length ? fieldVariety : cropVarietyData} margin={{ top: 4, right: 0, left: -25, bottom: 0 }}>
+                        <ComposedChart data={fieldVariety} margin={{ top: 4, right: 0, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.5} />
                           <XAxis dataKey="variety" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} />
                           <YAxis yAxisId="left" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} />
@@ -1271,20 +1319,21 @@ export default function BrixSamplingDashboard() {
                 YARD TAB  — Live data from Power BI formulas
             ════════════════════════════════════════════════════ */}
             {activeTab === 'yard' && (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-2.5">
 
                 {/* KPI Cards — 5 primary measures */}
-                <div className="shrink-0 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                <div className="shrink-0 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                   <BiKpiCard
                     title="TOTAL SAMPLES"
                     value={parseFloat(yardStats?.totalSamples?.value ?? 0)}
-                    pyValue={parseFloat(yardStats?.totalSamples?.pyValue ?? 0)}
-                    unit="Lots"
+                    pyValue={yardStats?.totalSamples?.pyValue != null ? Number(yardStats.totalSamples.pyValue) : undefined}
+                    unit="samples"
+                    definition={cardPeriodInfo('Count of yard brix sampling records (one sample per form row).')}
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
                     chartData={yardTrend}
-                    dataKey="avgBrix"
+                    dataKey="totalSamples"
                     chartType="area"
                     chartColor="#3b82f6"
                     formatValue={(v) => Math.round(v).toLocaleString()}
@@ -1292,8 +1341,9 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title="AVG MIDDLE BRIX %"
                     value={parseFloat(yardStats?.avgBrix?.value ?? 0)}
-                    pyValue={parseFloat(yardStats?.avgBrix?.pyValue ?? 0)}
+                    pyValue={yardStats?.avgBrix?.pyValue != null ? Number(yardStats.avgBrix.pyValue) : undefined}
                     unit="%"
+                    definition={cardPeriodInfo('Average Middle Brix % from yard samples.')}
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
@@ -1306,13 +1356,14 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title={`MIDDLE BRIX > ${yardStats?.brixThreshold ?? 18}`}
                     value={parseFloat(yardStats?.pctBrixGt18?.value ?? 0)}
-                    pyValue={parseFloat(yardStats?.pctBrixGt18?.pyValue ?? 0)}
+                    pyValue={yardStats?.pctBrixGt18?.pyValue != null ? Number(yardStats.pctBrixGt18.pyValue) : undefined}
                     unit="%"
+                    definition={cardPeriodInfo(`% of yard samples with Middle Brix above ${yardStats?.brixThreshold ?? 18}.`)}
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
                     chartData={yardTrend}
-                    dataKey="avgBrix"
+                    dataKey="pctBrixGt18"
                     chartType="area"
                     chartColor="#6366f1"
                     formatValue={(v) => v.toFixed(1)}
@@ -1320,14 +1371,15 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title="DISEASED CANE"
                     value={parseFloat(yardStats?.pctDiseased?.value ?? 0)}
-                    pyValue={parseFloat(yardStats?.pctDiseased?.pyValue ?? 0)}
+                    pyValue={yardStats?.pctDiseased?.pyValue != null ? Number(yardStats.pctDiseased.pyValue) : undefined}
                     unit="%"
                     inverseColor
+                    definition={cardPeriodInfo('% of yard samples marked Diseased Cane = Yes.')}
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
                     chartData={yardTrend}
-                    dataKey="avgBrix"
+                    dataKey="pctDiseased"
                     chartType="line"
                     chartColor="#ef4444"
                     formatValue={(v) => v.toFixed(1)}
@@ -1335,14 +1387,15 @@ export default function BrixSamplingDashboard() {
                   <BiKpiCard
                     title="STALE CANE"
                     value={parseFloat(yardStats?.pctStale?.value ?? 0)}
-                    pyValue={parseFloat(yardStats?.pctStale?.pyValue ?? 0)}
+                    pyValue={yardStats?.pctStale?.pyValue != null ? Number(yardStats.pctStale.pyValue) : undefined}
                     unit="%"
                     inverseColor
+                    definition={cardPeriodInfo('% of yard samples marked Stale Cane = Yes.')}
                     comparisonLabel={kpiCompareLabel || 'Prev. Period'}
                     timeFilter={kpiTimeFilter}
                     isDarkMode={darkMode}
                     chartData={yardTrend}
-                    dataKey="avgBrix"
+                    dataKey="pctStale"
                     chartType="line"
                     chartColor="#f59e0b"
                     formatValue={(v) => v.toFixed(1)}
@@ -1350,10 +1403,16 @@ export default function BrixSamplingDashboard() {
                 </div>
 
                 {/* Affected + Brix>18 rate row */}
-                <div className="shrink-0 grid grid-cols-2 gap-2">
-                  <div className="bg-rose-50 dark:bg-rose-950/30 rounded-xl border border-rose-200 dark:border-rose-800/50 p-2.5 flex items-center justify-between">
+                <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="bg-rose-50 dark:bg-rose-950/30 rounded-xl border border-rose-200 dark:border-rose-800/50 p-2.5 flex items-center justify-between gap-2">
                     <div>
-                      <p className="text-[13px] font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wide">Total Affected Cane</p>
+                      <p className="text-[13px] font-semibold text-rose-600 dark:text-rose-400 uppercase tracking-wide flex items-center gap-1">
+                        Total Affected Cane
+                        <BiInfoTooltip
+                          definition={cardPeriodInfo('% of yard samples with Diseased OR Stale = Yes.')}
+                          isDarkMode={darkMode}
+                        />
+                      </p>
                       <p className="text-[12px] text-rose-500">Diseased OR Stale = Yes</p>
                     </div>
                     <div className="text-right">
@@ -1370,9 +1429,15 @@ export default function BrixSamplingDashboard() {
                       </div>
                     </div>
                   </div>
-                  <div className="bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-800/50 p-2.5 flex items-center justify-between">
-                    <div>
-                      <p className="text-[13px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">Brix &gt; {yardStats?.brixThreshold ?? 18} Rate</p>
+                  <div className="bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-800/50 p-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide flex items-center gap-1">
+                        Brix &gt; {yardStats?.brixThreshold ?? 18} Rate
+                        <BiInfoTooltip
+                          definition={cardPeriodInfo(`% of yard samples with Middle Brix above ${yardStats?.brixThreshold ?? 18}.`)}
+                          isDarkMode={darkMode}
+                        />
+                      </p>
                       <p className="text-[12px] text-emerald-600">COUNT(MiddleBrix &gt; {yardStats?.brixThreshold ?? 18}) / Total</p>
                     </div>
                     <div className="text-right">
@@ -1395,14 +1460,21 @@ export default function BrixSamplingDashboard() {
                 <div className="grid grid-cols-1 items-stretch gap-2.5 lg:grid-cols-3 lg:min-h-[360px]">
 
                   {/* Combo chart — Brix daily trend */}
-                  <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3 shadow-sm flex flex-col">
-                    <div className="mb-1 flex items-start justify-between gap-2">
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Middle Brix % Daily Trend</h3>
-                        <p className="text-[13px] text-slate-500 dark:text-slate-400">
+                  <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3 shadow-sm flex flex-col min-h-[280px] lg:min-h-0">
+                    <div className="mb-1 flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1">
+                          Middle Brix % Daily Trend
+                          <BiInfoTooltip
+                            definition={cardPeriodInfo('Daily count above threshold (bars) and average Middle Brix % (line).')}
+                            isDarkMode={darkMode}
+                          />
+                        </h3>
+                        <p className="text-[12px] sm:text-[13px] text-slate-500 dark:text-slate-400">
                           Bars = samples with Brix &gt; {yardStats?.brixThreshold ?? 18} · Line = avg Brix % (secondary axis, min 16)
                         </p>
                       </div>
+                      <div className="flex flex-wrap items-center gap-1 shrink-0">
                       <CompareRangeBadge label={kpiCompareLabel} isDarkMode={darkMode} />
                         <ChartCardToolbar
                         compact
@@ -1431,8 +1503,9 @@ export default function BrixSamplingDashboard() {
                           ),
                         })}
                       />
+                      </div>
                     </div>
-                    <div className="flex-1 min-h-[120px] w-full">
+                    <div className="flex-1 min-h-[220px] w-full lg:min-h-[120px]">
                       <ResponsiveContainer width="100%" height="100%">
                         <ComposedChart data={yardTrend} margin={{ top: 4, right: 10, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.6} />
@@ -1449,12 +1522,19 @@ export default function BrixSamplingDashboard() {
                   </div>
 
                   {/* Right column */}
-                  <div className="flex min-h-[340px] flex-col gap-2">
+                  <div className="flex min-h-0 flex-col gap-2 lg:min-h-[340px]">
 
                     {/* Vehicle bar chart */}
-                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex min-h-0 flex-1 flex-col overflow-hidden">
-                      <div className="mb-1.5 flex items-center justify-between gap-2">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Middle Brix % by Carrier</h3>
+                    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm flex min-h-[220px] flex-1 flex-col overflow-hidden lg:min-h-0">
+                      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1">
+                          Middle Brix % by Carrier
+                          <BiInfoTooltip
+                            definition={cardPeriodInfo('Average Middle Brix % by vehicle / carrier type.')}
+                            isDarkMode={darkMode}
+                          />
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-1">
                         <CompareRangeBadge label={kpiCompareLabel} isDarkMode={darkMode} />
                         <ChartCardToolbar
                           compact
@@ -1480,6 +1560,7 @@ export default function BrixSamplingDashboard() {
                             ),
                           })}
                         />
+                        </div>
                       </div>
                       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
                         {yardVehicle.map(item => (
@@ -1504,12 +1585,20 @@ export default function BrixSamplingDashboard() {
                     <div className="flex min-h-[140px] shrink-0 items-center justify-between gap-2 overflow-visible rounded-xl border border-slate-200/80 bg-white p-2.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                       <div className="min-w-0 flex-1">
                         <div className="mb-1 flex items-start justify-between gap-2">
-                          <div>
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Consignment Condition</h3>
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1">
+                              Consignment Condition
+                              <BiInfoTooltip
+                                definition={cardPeriodInfo('Yard sample condition mix excluding diseased/stale (affected) cane.')}
+                                isDarkMode={darkMode}
+                              />
+                            </h3>
                             <p className="text-[12px] text-slate-500 dark:text-slate-400">Excl. affected cane (PBI formula)</p>
+                            <div className="mt-1 flex justify-start">
+                              <CompareRangeBadge label={kpiCompareLabel} isDarkMode={darkMode} />
+                            </div>
                           </div>
-                          <CompareRangeBadge label={kpiCompareLabel} isDarkMode={darkMode} />
-                        <ChartCardToolbar
+                          <ChartCardToolbar
                             compact
                             isDarkMode={darkMode}
                             onExpand={() => openBrixChart({
@@ -1564,18 +1653,18 @@ export default function BrixSamplingDashboard() {
                 </div>
 
                 {/* Center-wise pivot table */}
-                <div className="shrink-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm h-[150px] flex flex-col">
-                  <div className="flex items-center justify-between mb-1">
+                <div className="shrink-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm min-h-[220px] h-[220px] lg:h-[150px] lg:min-h-0 flex flex-col">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">Center-wise Condition</h3>
-                    <div className="relative w-36">
+                    <div className="relative w-full max-w-[12rem] sm:w-36">
                       <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1.5" />
                       <input type="text" placeholder="Search center…" value={searchQuery}
                         onChange={e => setSearchQuery(e.target.value)}
                         className="w-full bg-slate-50 dark:bg-slate-800 text-[13px] pl-6 pr-2 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none" />
                     </div>
                   </div>
-                  <div className="overflow-y-auto flex-1 text-sm">
-                    <table className="w-full text-left">
+                  <div className="overflow-x-auto overflow-y-auto flex-1 text-sm">
+                    <table className="w-full min-w-[480px] text-left">
                       <thead>
                         <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[12px] tracking-wider sticky top-0 bg-white dark:bg-slate-900">
                           <th className="pb-1 font-semibold">Center</th>

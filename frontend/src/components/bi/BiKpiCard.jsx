@@ -149,6 +149,8 @@ const BiKpiCard = ({
   displayValue,
   hideComparison = false,
   showDelta = true,
+  /** Formatted prior-period value shown on hover (e.g. "2:15", "12,450"). */
+  priorDisplay = '',
 }) => {
   const safeVal = Number.isFinite(Number(value)) ? Number(value) : 0;
   const safePy = Number.isFinite(Number(pyValue)) ? Number(pyValue) : 0;
@@ -156,6 +158,10 @@ const BiKpiCard = ({
   const isPositive = delta > 0;
   const isNeutral = Math.abs(delta) < 0.005;
   const isGood = inverseColor ? !isPositive : isPositive;
+  const compareHover =
+    priorDisplay
+      ? `${comparisonLabel ? `vs ${comparisonLabel}` : 'Prior'}: ${priorDisplay}${unit ? ` ${unit}` : ''}`
+      : undefined;
 
   const cardClasses = isDarkMode
     ? 'border-slate-700 bg-slate-800 shadow-slate-900/50'
@@ -173,11 +179,23 @@ const BiKpiCard = ({
 
   const hasChart = chartData && chartData.length > 0 && dataKey;
 
+  const chartMargin = { top: 6, right: 6, left: 6, bottom: 4 };
+  const chartSeriesProps = {
+    type: 'monotone',
+    dataKey,
+    stroke: chartColor,
+    strokeWidth: 2,
+    isAnimationActive: false,
+    // Hide per-point dots on dense series so the full trend stays readable
+    dot: chartData?.length > 24 ? false : { r: 2, fill: chartColor, strokeWidth: 0 },
+    activeDot: { r: 3.5, fill: chartColor, stroke: '#fff', strokeWidth: 1 },
+  };
+
   return (
     <div
-      className={`relative flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border p-4 transition-shadow hover:shadow-md sm:overflow-visible ${cardClasses}`}
+      className={`relative flex min-w-0 flex-col overflow-hidden rounded-2xl border p-3 sm:p-4 transition-shadow hover:shadow-md ${cardClasses}`}
     >
-      <div className="mb-2 flex min-w-0 items-start justify-between overflow-visible">
+      <div className="mb-1.5 flex min-w-0 items-start justify-between">
         <div className={`flex min-w-0 items-center text-xs font-bold ${textClasses.title}`}>
           {title}
           {definition && (
@@ -186,101 +204,92 @@ const BiKpiCard = ({
         </div>
       </div>
 
-      <div className="flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div className="z-10 min-w-0 shrink-0">
-          <div className="flex items-baseline gap-1">
-            <span className={`text-2xl font-black ${textClasses.value}`}>{renderedValue}</span>
-            {unit && <span className={`text-[10px] font-bold ${textClasses.unit}`}>{unit}</span>}
-          </div>
-
-          {!hideComparison && (showDelta || comparisonLabel) && (
-            <div className="mt-1.5 flex items-center gap-2">
-              {showDelta && (
-                <div
-                  className={`inline-flex min-w-[76px] items-center justify-center gap-1 whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                    isNeutral
-                      ? isDarkMode
-                        ? 'bg-slate-700 text-slate-300'
-                        : 'bg-slate-100 text-slate-600'
-                      : isGood
-                        ? isDarkMode
-                          ? 'bg-emerald-500/20 text-emerald-400'
-                          : 'bg-emerald-100 text-emerald-700'
-                        : isDarkMode
-                          ? 'bg-rose-500/20 text-rose-400'
-                          : 'bg-rose-100 text-rose-700'
-                  }`}
-                >
-                  {isNeutral ? (
-                    <MdRemove className="h-3 w-3" />
-                  ) : isPositive ? (
-                    <MdTrendingUp className="h-3 w-3" />
-                  ) : (
-                    <MdTrendingDown className="h-3 w-3" />
-                  )}
-                  {Math.abs(delta).toFixed(1)}%
-                </div>
-              )}
-              {comparisonLabel && (
-                <span className={`text-[10px] font-bold sm:whitespace-nowrap ${textClasses.vs}`}>
-                  vs {comparisonLabel} {timeFilter}
-                </span>
-              )}
-            </div>
-          )}
+      <div className="z-10 min-w-0">
+        <div className="flex items-baseline gap-1">
+          <span className={`text-2xl font-black ${textClasses.value}`}>{renderedValue}</span>
+          {unit && <span className={`text-[10px] font-bold ${textClasses.unit}`}>{unit}</span>}
         </div>
 
-        {hasChart && (
-          <div className="relative h-14 w-full min-w-0 opacity-90 sm:-mb-2 sm:-mr-1 sm:ml-4 sm:h-16 sm:max-w-[55%] sm:flex-1 sm:min-w-[100px]">
-            <ResponsiveContainer width="100%" height="100%">
-              {chartType === 'area' ? (
-                <AreaChart data={chartData} margin={{ top: 5, right: 0, left: 0, bottom: 5 }}>
-                  <defs>
-                    <linearGradient id={`bikpi-grad-${dataKey}`} x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor={chartColor} stopOpacity={0.4} />
-                      <stop offset="95%" stopColor={chartColor} stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <YAxis domain={['dataMin', 'dataMax']} hide />
-                  <Tooltip
-                    content={<KpiSparklineTooltip isDarkMode={isDarkMode} unit={unit} />}
-                    cursor={{ stroke: chartColor, strokeWidth: 1, strokeDasharray: '4 4' }}
-                    wrapperStyle={{ zIndex: 100, outline: 'none' }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey={dataKey}
-                    stroke={chartColor}
-                    strokeWidth={2.5}
-                    fill={`url(#bikpi-grad-${dataKey})`}
-                    isAnimationActive={false}
-                    dot={{ r: 2.5, fill: chartColor, strokeWidth: 0 }}
-                    activeDot={{ r: 4, fill: chartColor, stroke: '#fff', strokeWidth: 1 }}
-                  />
-                </AreaChart>
-              ) : (
-                <LineChart data={chartData} margin={{ top: 5, right: 0, left: 0, bottom: 5 }}>
-                  <YAxis domain={['dataMin - 1', 'dataMax + 1']} hide />
-                  <Tooltip
-                    content={<KpiSparklineTooltip isDarkMode={isDarkMode} unit={unit} />}
-                    cursor={{ stroke: chartColor, strokeWidth: 1, strokeDasharray: '4 4' }}
-                    wrapperStyle={{ zIndex: 100, outline: 'none' }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey={dataKey}
-                    stroke={chartColor}
-                    strokeWidth={2.5}
-                    dot={{ r: 2.5, fill: chartColor, strokeWidth: 0 }}
-                    activeDot={{ r: 4, fill: chartColor, stroke: '#fff', strokeWidth: 1 }}
-                    isAnimationActive={false}
-                  />
-                </LineChart>
-              )}
-            </ResponsiveContainer>
+        {!hideComparison && (showDelta || comparisonLabel) && (
+          <div
+            className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2"
+            title={compareHover}
+          >
+            {showDelta && (
+              <div
+                title={compareHover}
+                className={`inline-flex min-w-[76px] items-center justify-center gap-1 whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                  isNeutral
+                    ? isDarkMode
+                      ? 'bg-slate-700 text-slate-300'
+                      : 'bg-slate-100 text-slate-600'
+                    : isGood
+                      ? isDarkMode
+                        ? 'bg-emerald-500/20 text-emerald-400'
+                        : 'bg-emerald-100 text-emerald-700'
+                      : isDarkMode
+                        ? 'bg-rose-500/20 text-rose-400'
+                        : 'bg-rose-100 text-rose-700'
+                }`}
+              >
+                {isNeutral ? (
+                  <MdRemove className="h-3 w-3" />
+                ) : isPositive ? (
+                  <MdTrendingUp className="h-3 w-3" />
+                ) : (
+                  <MdTrendingDown className="h-3 w-3" />
+                )}
+                {Math.abs(delta).toFixed(1)}%
+              </div>
+            )}
+            {comparisonLabel && (
+              <span
+                title={compareHover}
+                className={`min-w-0 truncate text-[10px] font-bold ${textClasses.vs}`}
+              >
+                vs {comparisonLabel} {timeFilter}
+              </span>
+            )}
           </div>
         )}
       </div>
+
+      {hasChart && (
+        <div className="relative mt-2 h-12 w-full min-w-0 shrink-0 overflow-hidden sm:h-14">
+          <ResponsiveContainer width="100%" height="100%">
+            {chartType === 'area' ? (
+              <AreaChart data={chartData} margin={chartMargin}>
+                <defs>
+                  <linearGradient id={`bikpi-grad-${dataKey}-${chartColor.replace('#', '')}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor={chartColor} stopOpacity={0.35} />
+                    <stop offset="95%" stopColor={chartColor} stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <YAxis domain={['dataMin', 'dataMax']} hide width={0} />
+                <Tooltip
+                  content={<KpiSparklineTooltip isDarkMode={isDarkMode} unit={unit} />}
+                  cursor={{ stroke: chartColor, strokeWidth: 1, strokeDasharray: '4 4' }}
+                  wrapperStyle={{ zIndex: 100, outline: 'none' }}
+                />
+                <Area
+                  {...chartSeriesProps}
+                  fill={`url(#bikpi-grad-${dataKey}-${chartColor.replace('#', '')})`}
+                />
+              </AreaChart>
+            ) : (
+              <LineChart data={chartData} margin={chartMargin}>
+                <YAxis domain={['dataMin - 1', 'dataMax + 1']} hide width={0} />
+                <Tooltip
+                  content={<KpiSparklineTooltip isDarkMode={isDarkMode} unit={unit} />}
+                  cursor={{ stroke: chartColor, strokeWidth: 1, strokeDasharray: '4 4' }}
+                  wrapperStyle={{ zIndex: 100, outline: 'none' }}
+                />
+                <Line {...chartSeriesProps} />
+              </LineChart>
+            )}
+          </ResponsiveContainer>
+        </div>
+      )}
     </div>
   );
 };

@@ -76,3 +76,35 @@ export async function exportCaneSeasonWorkbook({
     throw new Error(await blobErrorMessage(err));
   }
 }
+
+/** Single-sheet center records for one center on Vehicle Holding 2 / Truck Transit / Truck Holding. */
+export async function exportCaneLogisticsRecords({
+  tabId,
+  from,
+  to,
+  mode,
+  center,
+  challan,
+}) {
+  if (!from || !to) {
+    throw new Error('Select a date range before downloading.');
+  }
+  if (!center || center === 'All') {
+    throw new Error('Select a center row to download.');
+  }
+  const params = { tab: tabId, from, to, center };
+  if (mode && mode !== 'All' && mode !== 'Overall') params.mode = mode;
+  if (challan) params.challan = challan;
+  try {
+    const res = await api.get('/bi/cane-performance/export-records', {
+      params,
+      responseType: 'blob',
+    });
+    const safeCenter = String(center).replace(/[^\w\-]+/g, '_').slice(0, 40);
+    const filename = `cane-${tabId}-${safeCenter}-${from}-to-${to}.xlsx`;
+    saveBlob(res.data, filename);
+    return { filename, from, to };
+  } catch (err) {
+    throw new Error(await blobErrorMessage(err));
+  }
+}

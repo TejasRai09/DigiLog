@@ -21,7 +21,6 @@ import { BI_DASHBOARDS } from '../../utils/activityPath';
 import {
   TrendingUp,
   TrendingDown,
-  Info,
   Award,
   Search,
   Wheat,
@@ -80,14 +79,6 @@ const TopTenBadge = ({ rank }) => {
     </span>
   );
 };
-
-const InfoBadge = ({ text, darkMode }) => (
-  <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium
-    ${darkMode ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-500'}`}>
-    <Info className="w-2.5 h-2.5" />
-    {text}
-  </div>
-);
 
 const formatVariance = (v) => {
   if (v == null || Number.isNaN(Number(v))) return null;
@@ -281,6 +272,8 @@ export default function CentreMaturityDashboard() {
   const [dbMaxDate, setDbMaxDate] = useState(null);
   const [dbMinDateStr, setDbMinDateStr] = useState('');
   const [dbMaxDateStr, setDbMaxDateStr] = useState('');
+  /** Latest centre purchase date — same To-date anchor as Management Dashboard. */
+  const [purchaseMaxDateStr, setPurchaseMaxDateStr] = useState('');
   const [loading, setLoading] = useState(true);
   const dateSeededRef = useRef(false);
   const fetchGenRef = useRef(0);
@@ -291,6 +284,8 @@ export default function CentreMaturityDashboard() {
   dateToRef.current = dateTo;
   rangePresetRef.current = rangePreset;
 
+  const toDateAnchor = purchaseMaxDateStr || dbMaxDateStr;
+
   const clampToData = useCallback((iso) => {
     if (!iso) return iso;
     if (dbMinDateStr && iso < dbMinDateStr) return dbMinDateStr;
@@ -299,9 +294,9 @@ export default function CentreMaturityDashboard() {
   }, [dbMinDateStr, dbMaxDateStr]);
 
   const seasonLabels = useMemo(() => {
-    const refIso = dateTo || dbMaxDateStr || formatYMD(new Date());
+    const refIso = dateTo || toDateAnchor || formatYMD(new Date());
     return getCockpitSeasonLabels(refIso, seasonMapping);
-  }, [dateTo, dbMaxDateStr, seasonMapping]);
+  }, [dateTo, toDateAnchor, seasonMapping]);
 
   /** Avoid setState when mapping is unchanged — otherwise params recreate and refetch forever. */
   const mergeSeasonMapping = useCallback((next) => {
@@ -328,9 +323,9 @@ export default function CentreMaturityDashboard() {
   }, [mergeSeasonMapping]);
 
   const comparisonOptions = useMemo(() => {
-    const refIso = dateTo || dbMaxDateStr || formatYMD(new Date());
+    const refIso = dateTo || toDateAnchor || formatYMD(new Date());
     return buildCockpitComparisonOptions(rangePreset, seasonMapping, refIso, { omitPpOnStd: true });
-  }, [rangePreset, seasonMapping, dateTo, dbMaxDateStr]);
+  }, [rangePreset, seasonMapping, dateTo, toDateAnchor]);
 
   const markCompareSelected = useDefaultPreviousSeasonCompare(
     comparisonType,
@@ -411,17 +406,23 @@ export default function CentreMaturityDashboard() {
       const maxStr = res.data.dateRange?.maxDate
         ? String(res.data.dateRange.maxDate).slice(0, 10)
         : '';
+      const purchaseMaxStr = res.data.dateRange?.purchaseMax
+        ? String(res.data.dateRange.purchaseMax).slice(0, 10)
+        : '';
       if (minStr) setDbMinDateStr(minStr);
       if (maxStr) setDbMaxDateStr(maxStr);
+      if (purchaseMaxStr) setPurchaseMaxDateStr(purchaseMaxStr);
 
       const userAlreadyPickedDates = Boolean(dateFromRef.current && dateToRef.current);
+      const anchorStr = purchaseMaxStr || maxStr;
 
       // First response often has no From/To yet. Seed STD dates and wait —
       // do not paint the unfiltered (all-time) totals as STD.
       if (!dateFrom && !dateTo) {
-        if (!userAlreadyPickedDates && minStr && maxStr && rangePresetRef.current === 'STD') {
+        if (!userAlreadyPickedDates && minStr && anchorStr && rangePresetRef.current === 'STD') {
           dateSeededRef.current = true;
-          const toIso = resolveDashboardToDate(null, maxStr);
+          // Anchor To to latest purchase date (same as Management Dashboard).
+          const toIso = resolveDashboardToDate(null, anchorStr);
           const ref = toIso ? new Date(`${toIso}T12:00:00`) : new Date();
           const mappingForSeed = mappingFromApi
             ? { ...seasonMapping, ...mappingFromApi }
@@ -434,7 +435,7 @@ export default function CentreMaturityDashboard() {
             return iso;
           };
           setDateFrom(clamp(std.from) || minStr);
-          setDateTo(clamp(std.to) || maxStr);
+          setDateTo(clamp(std.to) || clamp(anchorStr) || maxStr);
         }
         return;
       }
@@ -459,7 +460,7 @@ export default function CentreMaturityDashboard() {
       setRangePreset('Custom');
       return;
     }
-    const toIso = resolveDashboardToDate(null, dbMaxDateStr);
+    const toIso = resolveDashboardToDate(null, toDateAnchor);
     const today = toIso
       ? new Date(`${toIso}T12:00:00`)
       : (dbMaxDate || new Date());
@@ -703,13 +704,6 @@ export default function CentreMaturityDashboard() {
               topRankMap={globalTopRankMap}
             />
           ))}
-        </div>
-
-        <div className="flex justify-center pt-2">
-          <InfoBadge
-            text={`Live DB Connection • Connected to MySQL centre_indent_data & centre_purchase_data`}
-            darkMode={darkMode}
-          />
         </div>
       </main>
     </div>

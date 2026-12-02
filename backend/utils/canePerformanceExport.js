@@ -23,157 +23,250 @@ const CENTER_SHEET = 'Center Records';
 /** MySQL stores live minute durations as hours (minutes / 60, 4 dp); this restores the live minutes exactly. */
 const minutes = (hoursCol) => `ROUND(${hoursCol} * 60)`;
 const stamp = (col) => `DATE_FORMAT(${col}, '%Y-%m-%d %H:%i:%s')`;
+/** Renamed blue clocks keep the live name and the KPI event name: old/new. */
+const dual = (oldName, newName) => `${oldName}/${newName}`;
+const field = (key, header, rest) => ({ key, header, ...rest });
 
-/** Every live G_CTC column, in live order, then the columns the dashboard derives (calc: true). */
+/** Header shown in Excel: letter or gap formula on the line below the name, e.g. (A) or (C-B). */
+function fieldHeader(f) {
+  if (f.spacer) return '';
+  if (f.letter) return `${f.header}\n(${f.letter})`;
+  if (f.gap) return `${f.header}\n(${f.gap})`;
+  return f.header;
+}
+
+/** One blank column between the last blue (live) column and the first yellow (calc) column. */
+function withBlueYellowGap(fields) {
+  const out = [];
+  let inserted = false;
+  fields.forEach((f) => {
+    if (!inserted && f.calc) {
+      out.push({
+        key: '__blue_yellow_gap__',
+        header: '',
+        spacer: true,
+        sql: 'NULL',
+        type: 'text',
+        width: 3,
+      });
+      inserted = true;
+    }
+    out.push(f);
+  });
+  return out;
+}
+
+/**
+ * Gate process clocks (letters):
+ * A = KACHATOKENDATETIME, B = Tokendatetime, C = Grossdatetime, D = TAREdatetime
+ */
 const GATE_FIELDS = [
-  { header: 'v_code', sql: 'v_code', type: 'id', width: 9 },
-  { header: 'v_name', sql: 'v_name', type: 'text', width: 18 },
-  { header: 'g_code', sql: 'g_code', type: 'id', width: 10 },
-  { header: 'g_name', sql: 'g_name', type: 'text', width: 18 },
-  { header: 'g_father', sql: 'g_father', type: 'text', width: 16 },
-  { header: 'purchyno', sql: 'purchyno', type: 'id', width: 16 },
-  { header: 'SUP_MOD', sql: 'sup_mod', type: 'text', width: 13 },
-  { header: 'm_date', sql: "DATE_FORMAT(m_date, '%Y-%m-%d')", type: 'date', width: 12 },
-  { header: 'PUR_ISSUE_DT', sql: stamp('pur_issue_dt'), type: 'text', width: 20 },
-  { header: 'PUR_WEIGHT_DT', sql: stamp('pur_weight_dt'), type: 'text', width: 20 },
-  { header: 'CutDate', sql: stamp('cut_date'), type: 'text', width: 20 },
-  { header: 'KACHATOKENDATETIME', sql: stamp('kacha_token_datetime'), type: 'text', width: 22 },
-  { header: 'Tokendatetime', sql: stamp('token_datetime'), type: 'text', width: 20 },
-  { header: 'Grossdatetime', sql: stamp('gross_datetime'), type: 'text', width: 20 },
-  { header: 'TAREdatetime', sql: stamp('tare_datetime'), type: 'text', width: 20 },
-  { header: 'Purchase_QTL (Qtls)', sql: 'purchase_qtl', type: 'num', width: 18 },
-  { header: 'CutToToken (Min)', sql: minutes('cut_to_token_time'), type: 'int', width: 16 },
-  { header: 'TokenToGross (Min)', sql: minutes('yard_holding_time'), type: 'int', width: 18 },
-  { header: 'GrossToTare (Min)', sql: minutes('unloading_time'), type: 'int', width: 17 },
-  { header: 'CTC (Min)', sql: 'ctc_minutes', type: 'int', width: 12 },
-  {
-    header: 'Overrun (Qtls)',
+  field('v_code', 'v_code', { sql: 'v_code', type: 'id', width: 9 }),
+  field('v_name', 'v_name', { sql: 'v_name', type: 'text', width: 18 }),
+  field('g_code', 'g_code', { sql: 'g_code', type: 'id', width: 10 }),
+  field('g_name', 'g_name', { sql: 'g_name', type: 'text', width: 18 }),
+  field('g_father', 'g_father', { sql: 'g_father', type: 'text', width: 16 }),
+  field('purchyno', 'purchyno', { sql: 'purchyno', type: 'id', width: 16 }),
+  field('SUP_MOD', 'SUP_MOD', { sql: 'sup_mod', type: 'text', width: 13 }),
+  field('m_date', 'm_date', { sql: "DATE_FORMAT(m_date, '%Y-%m-%d')", type: 'date', width: 12 }),
+  field('PUR_ISSUE_DT', 'PUR_ISSUE_DT', { sql: stamp('pur_issue_dt'), type: 'text', width: 20 }),
+  field('PUR_WEIGHT_DT', 'PUR_WEIGHT_DT', { sql: stamp('pur_weight_dt'), type: 'text', width: 20 }),
+  field('CutDate', 'CutDate', { sql: stamp('cut_date'), type: 'text', width: 20 }),
+  field('KACHATOKENDATETIME', dual('KACHATOKENDATETIME', 'Katchha Token at Yard (Farmers vehicles)'), {
+    letter: 'A', sql: stamp('kacha_token_datetime'), type: 'text', width: 48,
+  }),
+  field('Tokendatetime', dual('Tokendatetime', 'Token at Yard (Farmers vehicles)'), {
+    letter: 'B', sql: stamp('token_datetime'), type: 'text', width: 46,
+  }),
+  field('Grossdatetime', dual('Grossdatetime', 'Gross weighment at mill gate (Farmers vehicles)'), {
+    letter: 'C', sql: stamp('gross_datetime'), type: 'text', width: 54,
+  }),
+  field('TAREdatetime', dual('TAREdatetime', 'Tare weighment at mill (Farmers vehicles)'), {
+    letter: 'D', sql: stamp('tare_datetime'), type: 'text', width: 50,
+  }),
+  field('Purchase_QTL (Qtls)', 'Purchase_QTL (Qtls)', { sql: 'purchase_qtl', type: 'num', width: 18 }),
+  field('CutToToken (Min)', 'CutToToken (Min)', { sql: minutes('cut_to_token_time'), type: 'int', width: 16 }),
+  field('TokenToGross (Min)', 'TokenToGross (Min)', {
+    gap: 'C-B', sql: minutes('yard_holding_time'), type: 'int', width: 22,
+  }),
+  field('GrossToTare (Min)', 'GrossToTare (Min)', {
+    gap: 'D-C', sql: minutes('unloading_time'), type: 'int', width: 20,
+  }),
+  field('CTC (Min)', 'CTC (Min)', { sql: 'ctc_minutes', type: 'int', width: 12 }),
+  field('Overrun (Qtls)', 'Overrun (Qtls)', {
     sql: `CASE WHEN purchase_qtl > 0 THEN purchase_qtl - (${GATE_OVERRUN}) END`,
     type: 'num',
     width: 14,
     calc: true,
-  },
-  {
-    header: 'Yard Holding (Hrs)',
+  }),
+  field('Yard Holding (Hrs)', 'Yard Holding (Hrs)', {
+    gap: 'C-A',
     sql: `CASE
-      WHEN token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
-      THEN TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0
+      WHEN kacha_token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
+      THEN TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) / 60.0
     END`,
     type: 'num',
-    width: 17,
+    width: 22,
     calc: true,
-  },
-  {
-    header: 'Yard > 8 Hrs (1 = Yes)',
+  }),
+  field('Yard > 8 Hrs (1 = Yes)', 'Yard > 8 Hrs (1 = Yes)', {
+    gap: 'C-A > 8',
     sql: `CASE
-      WHEN token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
-        AND TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0 > 8
+      WHEN kacha_token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
+        AND TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) / 60.0 > 8
       THEN 1 ELSE 0 END`,
-    type: 'int',
-    width: 19,
-    calc: true,
-  },
-  {
-    header: 'Cane Holding (Hrs)',
-    sql: `CASE
-      WHEN token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
-      THEN TIMESTAMPDIFF(MINUTE, token_datetime, gross_datetime) / 60.0
-    END`,
-    type: 'num',
-    width: 17,
-    calc: true,
-  },
-  { header: 'Time at Donga (Hrs)', sql: 'unloading_time', type: 'num', width: 18, calc: true },
-  {
-    header: 'Donga > 0.5 Hrs (1 = Yes)',
-    sql: 'CASE WHEN unloading_time > 0.5 THEN 1 ELSE 0 END',
     type: 'int',
     width: 22,
     calc: true,
-  },
+  }),
+  field('Cane Holding (Hrs)', 'Cane Holding (Hrs)', {
+    gap: 'C-A',
+    sql: `CASE
+      WHEN kacha_token_datetime IS NOT NULL AND gross_datetime IS NOT NULL
+      THEN TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) / 60.0
+    END`,
+    type: 'num',
+    width: 22,
+    calc: true,
+  }),
+  field('Time at Donga (Hrs)', 'Time at Donga (Hrs)', {
+    gap: 'D-C', sql: 'unloading_time', type: 'num', width: 22, calc: true,
+  }),
+  field('Donga > 0.5 Hrs (1 = Yes)', 'Donga > 0.5 Hrs (1 = Yes)', {
+    gap: 'D-C > 0.5',
+    sql: 'CASE WHEN unloading_time > 0.5 THEN 1 ELSE 0 END',
+    type: 'int',
+    width: 24,
+    calc: true,
+  }),
 ];
 
-/** Every live CntPerformance column, in live order, then the columns the dashboard derives (calc: true). */
+/**
+ * Center process clocks (letters):
+ * A = Gross @ Centre, B = Tare @ Centre, C = CH_DEP_DATE, D = M_TokenDate_Time,
+ * E = TT_TOKDATETIME, F = KTOKENDATETIME, G = TT_GRODATETIME, H = TT_DATE
+ */
 const CENTER_FIELDS = [
-  { header: 'C.Code', sql: 'c_code', type: 'id', width: 10 },
-  { header: 'C.Name', sql: 'center', type: 'text', width: 20 },
-  { header: 'V.Code', sql: 'v_code', type: 'id', width: 10 },
-  { header: 'V.Name', sql: 'v_name', type: 'text', width: 18 },
-  { header: 'G.Code', sql: 'g_code', type: 'id', width: 10 },
-  { header: 'G.Name', sql: 'grower', type: 'text', width: 18 },
-  { header: 'G.Father', sql: 'g_father', type: 'text', width: 16 },
-  { header: 'Purchy No.', sql: 'purchy_no', type: 'id', width: 16 },
-  { header: 'Mode Code of Transport', sql: 'mode_code_of_transport', type: 'id', width: 14 },
-  { header: 'Mode Name of Transport', sql: 'transport_mode', type: 'text', width: 15 },
-  { header: 'Purchy Issue Date (SMS Date)', sql: "DATE_FORMAT(purchy_issue_date, '%Y-%m-%d')", type: 'date', width: 16 },
-  { header: 'Weighment Date (Purchy)', sql: "DATE_FORMAT(report_date, '%Y-%m-%d')", type: 'date', width: 15 },
-  { header: 'Purchased Quantity (Qtl.)', sql: 'cane_qty_qtls', type: 'num', width: 16 },
-  { header: 'Harvest (Date/Time)', sql: stamp('harvest_datetime'), type: 'text', width: 20 },
-  { header: 'Gross Weighment @ Centre (Grower) (Date/Time)', sql: stamp('gross_weighment_centre'), type: 'text', width: 22 },
-  { header: 'Tare Weighment @ Centre (Grower) (Date/Time) (6)', sql: stamp('tare_weighment_centre'), type: 'text', width: 22 },
-  { header: 'CHALLAN', sql: 'challan_no', type: 'id', width: 12 },
-  { header: 'CH_DEP_DATE', sql: stamp('challan_issue_time'), type: 'text', width: 20 },
-  { header: 'M_TokenDate_Time', sql: stamp('vehicle_arrival_center'), type: 'text', width: 20 },
-  { header: 'TT_TOKDATETIME', sql: stamp('truck_yard_token_time'), type: 'text', width: 20 },
-  { header: 'KTOKENDATETIME', sql: stamp('truck_yard_kaccha_token'), type: 'text', width: 20 },
-  { header: 'TT_GRODATETIME', sql: stamp('gate_weighment_time'), type: 'text', width: 20 },
-  { header: 'TT_DATE', sql: stamp('tare_weighment_mill'), type: 'text', width: 20 },
-  { header: 'TravelHrToCnt (Min)', sql: 'travel_to_center_minutes', type: 'int', width: 16 },
-  {
-    header: 'WaitingTimeCnt (Min)',
+  field('C.Code', 'C.Code', { sql: 'c_code', type: 'id', width: 10 }),
+  field('C.Name', 'C.Name', { sql: 'center', type: 'text', width: 20 }),
+  field('V.Code', 'V.Code', { sql: 'v_code', type: 'id', width: 10 }),
+  field('V.Name', 'V.Name', { sql: 'v_name', type: 'text', width: 18 }),
+  field('G.Code', 'G.Code', { sql: 'g_code', type: 'id', width: 10 }),
+  field('G.Name', 'G.Name', { sql: 'grower', type: 'text', width: 18 }),
+  field('G.Father', 'G.Father', { sql: 'g_father', type: 'text', width: 16 }),
+  field('Purchy No.', 'Purchy No.', { sql: 'purchy_no', type: 'id', width: 16 }),
+  field('Mode Code of Transport', 'Mode Code of Transport', { sql: 'mode_code_of_transport', type: 'id', width: 14 }),
+  field('Mode Name of Transport', 'Mode Name of Transport', { sql: 'transport_mode', type: 'text', width: 15 }),
+  field('Purchy Issue Date (SMS Date)', 'Purchy Issue Date (SMS Date)', {
+    sql: "DATE_FORMAT(purchy_issue_date, '%Y-%m-%d')", type: 'date', width: 16,
+  }),
+  field('Weighment Date (Purchy)', 'Weighment Date (Purchy)', {
+    sql: "DATE_FORMAT(report_date, '%Y-%m-%d')", type: 'date', width: 15,
+  }),
+  field('Purchased Quantity (Qtl.)', 'Purchased Quantity (Qtl.)', { sql: 'cane_qty_qtls', type: 'num', width: 16 }),
+  field('Harvest (Date/Time)', 'Harvest (Date/Time)', { sql: stamp('harvest_datetime'), type: 'text', width: 20 }),
+  field(
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
+    dual('Gross Weighment @ Centre (Grower) (Date/Time)', 'Gross Weighment at Center (Center vehicles)'),
+    { letter: 'A', sql: stamp('gross_weighment_centre'), type: 'text', width: 54 },
+  ),
+  field(
+    'Tare Weighment @ Centre (Grower) (Date/Time) (6)',
+    dual('Tare Weighment @ Centre (Grower) (Date/Time) (6)', 'Tare Weighment at Center (Center vehicles)'),
+    { letter: 'B', sql: stamp('tare_weighment_centre'), type: 'text', width: 54 },
+  ),
+  field('CHALLAN', 'CHALLAN', { sql: 'challan_no', type: 'id', width: 12 }),
+  field('CH_DEP_DATE', dual('CH_DEP_DATE', 'Challan Issue at Center (Center trucks)'), {
+    letter: 'C', sql: stamp('challan_issue_time'), type: 'text', width: 46,
+  }),
+  field('M_TokenDate_Time', dual('M_TokenDate_Time', 'Katchha Token at Center (Center trucks)'), {
+    letter: 'D', sql: stamp('vehicle_arrival_center'), type: 'text', width: 50,
+  }),
+  field('TT_TOKDATETIME', dual('TT_TOKDATETIME', 'Token at Yard (Center trucks)'), {
+    letter: 'E', sql: stamp('truck_yard_token_time'), type: 'text', width: 42,
+  }),
+  field('KTOKENDATETIME', dual('KTOKENDATETIME', 'Katchha Token at Yard (Center trucks)'), {
+    letter: 'F', sql: stamp('truck_yard_kaccha_token'), type: 'text', width: 48,
+  }),
+  field('TT_GRODATETIME', dual('TT_GRODATETIME', 'Gross weighment at mill gate (Center trucks)'), {
+    letter: 'G', sql: stamp('gate_weighment_time'), type: 'text', width: 54,
+  }),
+  field('TT_DATE', dual('TT_DATE', 'Tare weighment at mill (Center trucks)'), {
+    letter: 'H', sql: stamp('tare_weighment_mill'), type: 'text', width: 46,
+  }),
+  field('TravelHrToCnt (Min)', 'TravelHrToCnt (Min)', { sql: 'travel_to_center_minutes', type: 'int', width: 16 }),
+  field('WaitingTimeCnt (Min)', 'WaitingTimeCnt (Min)', {
+    gap: 'C-A',
     sql: `COALESCE(truck_holding_time_center_minutes, ${minutes('holding_time_center')})`,
     type: 'int',
-    width: 15,
-  },
-  { header: 'TravelHrCntYard (Min)', sql: minutes('truck_transit_time'), type: 'int', width: 16 },
-  { header: 'WaitingTimeYard (Min)', sql: minutes('yard_waiting_time'), type: 'int', width: 16 },
-  { header: 'WaitingTimeDonga (Min)', sql: minutes('unloading_time'), type: 'int', width: 16 },
-  { header: 'ToalTimeCTC (Min)', sql: 'total_ctc_minutes', type: 'int', width: 16 },
-  { header: 'CentreArr', sql: stamp('centre_arr'), type: 'text', width: 20 },
-  { header: 'Truck @ Yard (GPS Based) (Date/Time)', sql: stamp('truck_yard_gps_based'), type: 'text', width: 22 },
-  {
-    header: 'Overrun (Qtls)',
+    width: 20,
+  }),
+  field('TravelHrCntYard (Min)', 'TravelHrCntYard (Min)', {
+    gap: 'F-C', sql: minutes('truck_transit_time'), type: 'int', width: 20,
+  }),
+  field('WaitingTimeYard (Min)', 'WaitingTimeYard (Min)', {
+    gap: 'G-F', sql: minutes('yard_waiting_time'), type: 'int', width: 22,
+  }),
+  field('WaitingTimeDonga (Min)', 'WaitingTimeDonga (Min)', {
+    gap: 'H-G', sql: minutes('unloading_time'), type: 'int', width: 22,
+  }),
+  field('ToalTimeCTC (Min)', 'ToalTimeCTC (Min)', { sql: 'total_ctc_minutes', type: 'int', width: 16 }),
+  field('CentreArr', 'CentreArr', { sql: stamp('centre_arr'), type: 'text', width: 20 }),
+  field('Truck @ Yard (GPS Based) (Date/Time)', 'Truck @ Yard (GPS Based) (Date/Time)', {
+    sql: stamp('truck_yard_gps_based'), type: 'text', width: 22,
+  }),
+  field('Overrun (Qtls)', 'Overrun (Qtls)', {
     sql: `CASE WHEN cane_qty_qtls > 0 AND transport_mode IS NOT NULL THEN cane_qty_qtls - (${CNT_OVERRUN}) END`,
     type: 'num',
     width: 14,
     calc: true,
-  },
-  { header: 'Center Holding (Hrs)', sql: 'NULL', type: 'num', width: 19, calc: true, formulaFrom: 'WaitingTimeCnt (Min)' },
-  { header: 'Truck Transit (Hrs)', sql: 'truck_transit_time', type: 'num', width: 18, calc: true },
-  { header: 'Yard Waiting (Hrs)', sql: 'yard_waiting_time', type: 'num', width: 17, calc: true },
-  { header: 'Time at Donga (Hrs)', sql: 'unloading_time', type: 'num', width: 18, calc: true },
-  { header: 'Truck Holding (Hrs)', sql: 'truck_holding_time_center', type: 'num', width: 18, calc: true },
-  {
-    header: 'Truck Holding for KPI (Hrs)',
+  }),
+  field('Center Holding (Hrs)', 'Center Holding (Hrs)', {
+    gap: 'C-A', sql: 'NULL', type: 'num', width: 22, calc: true, formulaFrom: 'WaitingTimeCnt (Min)',
+  }),
+  field('Truck Transit (Hrs)', 'Truck Transit (Hrs)', {
+    gap: 'F-C', sql: 'truck_transit_time', type: 'num', width: 20, calc: true,
+  }),
+  field('Yard Waiting (Hrs)', 'Yard Waiting (Hrs)', {
+    gap: 'G-F', sql: 'yard_waiting_time', type: 'num', width: 20, calc: true,
+  }),
+  field('Time at Donga (Hrs)', 'Time at Donga (Hrs)', {
+    gap: 'H-G', sql: 'unloading_time', type: 'num', width: 20, calc: true,
+  }),
+  field('Truck Holding (Hrs)', 'Truck Holding (Hrs)', {
+    gap: 'C-A', sql: 'truck_holding_time_center', type: 'num', width: 20, calc: true,
+  }),
+  field('Truck Holding for KPI (Hrs)', 'Truck Holding for KPI (Hrs)', {
+    gap: 'C-A',
     sql: `(SELECT MAX(m.truck_holding_time_center_minutes) / 60.0
       FROM cnt_performance m
       WHERE m.challan_no = cnt_performance.challan_no
         AND m.challan_issue_time <=> cnt_performance.challan_issue_time
         AND m.truck_holding_time_center_minutes IS NOT NULL)`,
     type: 'num',
-    width: 24,
+    width: 28,
     calc: true,
-  },
-  {
-    header: 'Cane Holding (Hrs)',
+  }),
+  field('Cane Holding (Hrs)', 'Cane Holding (Hrs)', {
+    gap: 'G-D',
     sql: `CASE
       WHEN vehicle_arrival_center IS NOT NULL AND gate_weighment_time IS NOT NULL
       THEN TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gate_weighment_time) / 60.0
     END`,
     type: 'num',
-    width: 17,
+    width: 20,
     calc: true,
-  },
-  {
-    header: 'Farmer Vehicle Holding Time (Hrs)',
+  }),
+  field('Farmer Vehicle Holding Time (Hrs)', 'Farmer Vehicle Holding Time (Hrs)', {
+    gap: 'A-D',
     sql: `CASE
       WHEN vehicle_arrival_center IS NOT NULL AND gross_weighment_centre IS NOT NULL
       THEN TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gross_weighment_centre) / 60.0
     END`,
     type: 'num',
-    width: 32,
+    width: 36,
     calc: true,
-  },
+  }),
 ];
 
 /** Record sheets each dashboard tab aggregates. */
@@ -191,6 +284,70 @@ const TAB_RECORDS = {
 
 function recordSheetsOf(tabId) {
   return TAB_RECORDS[tabId] || [];
+}
+
+/**
+ * Field keys each tab uses: raw blues (clocks, ids, group-bys, qty) plus yellow calcs.
+ * Minute blues (WaitingTimeYard, etc.) stay unhighlighted and only show (G-F) formulas.
+ * Export-all = union of these sets.
+ */
+const TAB_USED_KEYS = {
+  procurement: [
+    'v_code', 'purchyno', 'SUP_MOD', 'm_date',
+    'KACHATOKENDATETIME', 'Grossdatetime', 'TAREdatetime', 'Purchase_QTL (Qtls)',
+    'Yard Holding (Hrs)', 'Yard > 8 Hrs (1 = Yes)', 'Cane Holding (Hrs)', 'Time at Donga (Hrs)',
+    'C.Name', 'Mode Name of Transport', 'Weighment Date (Purchy)', 'Purchy No.',
+    'Purchased Quantity (Qtl.)', 'CHALLAN',
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
+    'CH_DEP_DATE', 'M_TokenDate_Time', 'KTOKENDATETIME', 'TT_GRODATETIME', 'TT_DATE',
+    'Center Holding (Hrs)', 'Truck Transit (Hrs)', 'Yard Waiting (Hrs)',
+    'Truck Holding (Hrs)', 'Truck Holding for KPI (Hrs)',
+    'Farmer Vehicle Holding Time (Hrs)',
+  ],
+  gate1: [
+    'v_code', 'purchyno', 'SUP_MOD', 'm_date', 'Purchase_QTL (Qtls)', 'Overrun (Qtls)',
+  ],
+  gate2: [
+    'v_code', 'purchyno', 'SUP_MOD', 'm_date',
+    'KACHATOKENDATETIME', 'Grossdatetime',
+    'Yard Holding (Hrs)', 'Yard > 8 Hrs (1 = Yes)',
+  ],
+  'center-purchase': [
+    'C.Name', 'Purchy No.', 'Mode Name of Transport', 'Weighment Date (Purchy)',
+    'Purchased Quantity (Qtl.)', 'CHALLAN', 'Overrun (Qtls)',
+  ],
+  'vehicle-handling': [
+    'C.Name', 'Purchy No.', 'Mode Name of Transport', 'Weighment Date (Purchy)',
+  ],
+  'vehicle-holding': [
+    'C.Name', 'Purchy No.', 'Mode Name of Transport', 'Weighment Date (Purchy)',
+    'Gross Weighment @ Centre (Grower) (Date/Time)', 'CH_DEP_DATE',
+    'Center Holding (Hrs)',
+  ],
+  'vehicle-holding2': [
+    'C.Name', 'Purchy No.',
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
+    'M_TokenDate_Time',
+  ],
+  'truck-transit': [
+    'C.Name', 'Purchased Quantity (Qtl.)', 'CHALLAN',
+    'CH_DEP_DATE', 'KTOKENDATETIME',
+    'Truck Transit (Hrs)',
+  ],
+  'truck-holding': [
+    'C.Name', 'Purchased Quantity (Qtl.)', 'CHALLAN', 'CH_DEP_DATE',
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
+    'WaitingTimeCnt (Min)',
+    'Truck Holding for KPI (Hrs)',
+  ],
+};
+
+function usedKeysFor(tabs) {
+  const keys = new Set();
+  tabs.forEach((tab) => {
+    (TAB_USED_KEYS[tab.id] || []).forEach((key) => keys.add(key));
+  });
+  return keys;
 }
 
 /** Dashboard query packs each summary builder reads. */
@@ -215,11 +372,11 @@ const AUDIT_GUIDE = {
     ['Total Trips (Nos.)', C, 'Count of distinct CHALLAN'],
     ['Avg Transit Time (Hrs)', C, 'Average of Truck Transit (Hrs) = TravelHrCntYard / 60'],
     ['Truck Holding (Hrs)', C, 'Average of the longest WaitingTimeCnt (Min) inside each CHALLAN, divided by 60. The longest value uses every row of that challan.'],
-    ['Waiting Time (Hrs)', `${C} / ${G}`, 'Sum of center Yard Waiting (Hrs) and gate hours from Tokendatetime to Grossdatetime, divided by the number of those rows. Blank clocks and negative gaps (Gross before Token, or Yard Waiting < 0) are left out.'],
+    ['Waiting Time (Hrs)', `${C} / ${G}`, 'Sum of center Yard Waiting (Hrs) and gate hours from KACHATOKENDATETIME/Katchha Token at Yard (Farmers vehicles) to Grossdatetime/Gross weighment at mill gate (Farmers vehicles), divided by the number of those rows. Blank clocks and negative gaps (Gross before Katchha Token, or Yard Waiting < 0) are left out.'],
     [
       'Cane Holding Time (Hrs)',
       `${C} / ${G}`,
-      'Center hours = (TT_GRODATETIME − M_TokenDate_Time) / 60 weighted by Purchased Quantity (Qtl.). Gate hours = (Grossdatetime − Tokendatetime) / 60 weighted by Purchase_QTL (Qtls.). KPI = (center sum + gate sum) ÷ (center cane + gate cane). Blank clocks and negative gaps are left out.',
+      'Center hours = (TT_GRODATETIME/Gross weighment at mill gate (Center trucks) − M_TokenDate_Time/Katchha Token at Center (Center trucks)) / 60 weighted by Purchased Quantity (Qtl.). Gate hours = (Grossdatetime/Gross weighment at mill gate (Farmers vehicles) − KACHATOKENDATETIME/Katchha Token at Yard (Farmers vehicles)) / 60 weighted by Purchase_QTL (Qtls.). KPI = (center sum + gate sum) ÷ (center cane + gate cane). Blank clocks and negative gaps are left out.',
     ],
     ['Time at Donga (Hrs)', C, 'Average of Time at Donga (Hrs) = WaitingTimeDonga / 60'],
     ['Gate Vehicles', G, 'Per SUP_MOD: row count, sum of Purchase_QTL (Qtls), Farmer Vehicle Holding Time (Hrs) = average of Yard Holding (Hrs)'],
@@ -228,9 +385,9 @@ const AUDIT_GUIDE = {
       C,
       'Per Mode Name of Transport: row count, sum of Purchased Quantity (Qtl.), average of Farmer Vehicle Holding Time (Hrs). Center Holding still averages Center Holding (Hrs).',
     ],
-    ['Yard', G, 'Per SUP_MOD: average of Yard Holding (Hrs) = (Grossdatetime − Tokendatetime) / 60; Dev. = sum of Yard > 8 Hrs'],
+    ['Yard', G, 'Per SUP_MOD: average of Yard Holding (Hrs) = (Grossdatetime/Gross weighment at mill gate (Farmers vehicles) − KACHATOKENDATETIME/Katchha Token at Yard (Farmers vehicles)) / 60; Dev. = sum of Yard > 8 Hrs'],
     ['Time at Donga — Gate vehicles', G, 'Average of GrossToTare (Min) / 60 across all modes'],
-    ['Time at Donga — Center trucks', C, 'Average of WaitingTimeDonga (Min) / 60. WaitingTimeDonga is TT_GRODATETIME to TT_DATE.'],
+    ['Time at Donga — Center trucks', C, 'Average of WaitingTimeDonga (Min) / 60. WaitingTimeDonga is TT_GRODATETIME/Gross weighment at mill gate (Center trucks) to TT_DATE/Tare weighment at mill (Center trucks).'],
     ['Total rows', `${G} / ${C}`, 'Vehicle-weighted average of the mode rows'],
   ],
   gate1: [
@@ -250,8 +407,8 @@ const AUDIT_GUIDE = {
       G,
       'Per SUP_MOD: row count, min / average / max of Yard Holding (Hrs), sum of Yard > 8 Hrs',
     ],
-    ['Avg Yard Holding (Hrs)', G, 'Average of the per-mode averages above zero'],
-    ['Max Yard Holding (Hrs)', G, 'Max of Yard Holding (Hrs) = (Grossdatetime − Tokendatetime) / 60'],
+    ['Avg Yard Holding (Hrs)', G, 'Vehicle-weighted average of Yard Holding (Hrs) across modes (same as Procurement Yard Total)'],
+    ['Max Yard Holding (Hrs)', G, 'Max of Yard Holding (Hrs) = (Grossdatetime/Gross weighment at mill gate (Farmers vehicles) − KACHATOKENDATETIME/Katchha Token at Yard (Farmers vehicles)) / 60'],
     ['Vehicles Exceeding >8 Hrs (Nos.)', G, 'Sum of Yard > 8 Hrs'],
     ['Average Yard Holding Time', G, 'Per m_date and SUP_MOD: average of Yard Holding (Hrs)'],
     ['Vehicles Exceeding Standard Holding Time', G, 'Per m_date and SUP_MOD: sum of Yard > 8 Hrs'],
@@ -297,7 +454,7 @@ const AUDIT_GUIDE = {
     ],
   ],
   'vehicle-holding2': [
-    ['Centers by Holding Time', C, 'Per C.Name: average of minutes from M_TokenDate_Time to Tare Weighment @ Centre (Grower) (Date/Time) (6) divided by 60, row count (Vehicles)'],
+    ['Centers by Holding Time', C, 'Per C.Name: average of minutes from M_TokenDate_Time/Katchha Token at Center (Center trucks) to Tare Weighment @ Centre (Grower) (Date/Time) (6)/Tare Weighment at Center (Center trucks) divided by 60, row count (Vehicles)'],
     ['KPIs', C, 'Count of centers, average of the center values, sum of Vehicles'],
   ],
   'truck-transit': [
@@ -309,8 +466,16 @@ const AUDIT_GUIDE = {
     ['KPIs', C, 'Count of centers, average of the center values, sum of Cane Qty'],
   ],
   'truck-holding': [
-    ['Centers by Truck Holding', C, 'Per C.Name: average of Truck Holding (Hrs), sum of Purchased Quantity (Qtl.)'],
-    ['KPIs', C, 'Count of centers, average of the center values, sum of Cane Qty'],
+    [
+      'Centers by Truck Holding',
+      C,
+      'Per C.Name: one Truck Holding for KPI (Hrs) per CHALLAN (+ CH_DEP_DATE), then average those challan values. Do not average every purchy row. Truck Holding for KPI (Hrs) = max WaitingTimeCnt (Min) on that challan ÷ 60. Volume = sum of Purchased Quantity (Qtl.).',
+    ],
+    [
+      'KPIs',
+      C,
+      'Active yards = distinct C.Name. Avg Truck Holding Time = average of Truck Holding for KPI (Hrs) across all purchy rows (same as Procurement). Total cane = sum of Purchased Quantity (Qtl.).',
+    ],
   ],
 };
 
@@ -320,8 +485,14 @@ const SHEET_TITLE_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: '
 const TITLE_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
 const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
 const CALC_HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+const USED_HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFBBF7D0' } };
 const HEADER_BORDER = { bottom: { style: 'thin', color: { argb: 'FF94A3B8' } } };
 const HEADER_ALIGNMENT = { wrapText: true, vertical: 'middle' };
+
+function headerFillFor(field, usedKeys) {
+  if (usedKeys.has(field.key)) return USED_HEADER_FILL;
+  return field.calc ? CALC_HEADER_FILL : HEADER_FILL;
+}
 
 function toExcelDate(iso) {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
@@ -434,7 +605,7 @@ function infoSection(title, { from, to, dataSource, recordSheets }) {
   if (recordSheets.length) {
     rows.push({
       Field: 'Record columns',
-      Value: 'Grey headers are every live table column. Amber headers are the hours, overrun, and flags the dashboard calculates. Dashboard totals still use the same stored columns as before.',
+      Value: 'Green = columns this export uses (raw blues and yellow calcs). Clock letters and gap formulas sit under the name, e.g. (A) or (G-F). One blank column separates blue live columns from yellow calcs. Amber = unused yellow. Grey = unused live. Renamed clocks show as old/new.',
     });
   }
   return { title, headers: ['Field', 'Value'], rows };
@@ -513,23 +684,26 @@ async function listDays(table, dateCol, where) {
 }
 
 /** Streams every record day by day so a full season never sits in memory at once. */
-async function writeRecordSheet(workbook, { name, table, dateCol, fields, whereFor, from, to }) {
+async function writeRecordSheet(workbook, { name, table, dateCol, fields, whereFor, from, to, usedKeys }) {
+  const columns = withBlueYellowGap(fields);
   const sheet = workbook.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
-  sheet.columns = fields.map((field) => ({ width: field.width }));
-  const header = sheet.addRow(fields.map((field) => field.header));
-  header.height = 45;
-  fields.forEach((field, i) => {
+  sheet.columns = columns.map((f) => ({ width: f.width }));
+  const header = sheet.addRow(columns.map((f) => fieldHeader(f)));
+  header.height = 60;
+  columns.forEach((f, i) => {
     const cell = header.getCell(i + 1);
     cell.font = { bold: true };
-    cell.fill = field.calc ? CALC_HEADER_FILL : HEADER_FILL;
-    cell.border = HEADER_BORDER;
+    cell.fill = f.spacer ? undefined : headerFillFor(f, usedKeys);
+    cell.border = f.spacer ? undefined : HEADER_BORDER;
     cell.alignment = HEADER_ALIGNMENT;
   });
   header.commit();
-  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: fields.length } };
+  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
 
-  const styles = columnStyles(fields);
-  const select = fields.map((field, i) => `${field.sql} AS c${i}`).join(', ');
+  const styles = columnStyles(columns);
+  const dataFields = columns.filter((f) => !f.spacer);
+  const select = dataFields.map((f, i) => `${f.sql} AS c${i}`).join(', ');
+  const sqlIndexByKey = new Map(dataFields.map((f, i) => [f.key, i]));
   const days = await listDays(table, dateCol, whereFor(from, to));
   let count = 0;
   for (const day of days) {
@@ -541,17 +715,21 @@ async function writeRecordSheet(workbook, { name, table, dateCol, fields, whereF
     rows.forEach((raw) => {
       const row = sheet.addRow([]);
       const rowNumber = row.number;
-      fields.forEach((field, i) => {
-        const cell = row.getCell(i + 1);
-        if (field.formulaFrom) {
-          const sourceIndex = fields.findIndex((item) => item.header === field.formulaFrom);
-          const minutes = cellValue(fields[sourceIndex], raw[`c${sourceIndex}`]);
-          const ref = `${columnLetter(sourceIndex)}${rowNumber}`;
-          cell.value = minutes == null ? null : { formula: `${ref}/60`, result: minutes / 60 };
+      columns.forEach((f, colIndex) => {
+        const cell = row.getCell(colIndex + 1);
+        if (f.spacer) {
+          cell.value = null;
+        } else if (f.formulaFrom) {
+          const sourceKeyIndex = sqlIndexByKey.get(f.formulaFrom);
+          const sourceColIndex = columns.findIndex((item) => item.key === f.formulaFrom);
+          const mins = cellValue(dataFields[sourceKeyIndex], raw[`c${sourceKeyIndex}`]);
+          const ref = `${columnLetter(sourceColIndex)}${rowNumber}`;
+          cell.value = mins == null ? null : { formula: `${ref}/60`, result: mins / 60 };
         } else {
-          cell.value = cellValue(field, raw[`c${i}`]);
+          const sqlIndex = sqlIndexByKey.get(f.key);
+          cell.value = cellValue(f, raw[`c${sqlIndex}`]);
         }
-        cell.style = styles[i];
+        cell.style = styles[colIndex];
       });
       row.commit();
     });
@@ -586,6 +764,7 @@ async function streamCaneSeasonWorkbook(res, { scope, tabId, from, to, dataSourc
 
   const wanted = new Set(tabs.flatMap((tab) => recordSheetsOf(tab.id)));
   const recordSheets = [GATE_SHEET, CENTER_SHEET].filter((name) => wanted.has(name));
+  const usedKeys = usedKeysFor(tabs);
   const meta = { from, to, dataSource, recordSheets };
   const filename = scope === 'all'
     ? `cane-performance-season-${from}-to-${to}.xlsx`
@@ -610,6 +789,7 @@ async function streamCaneSeasonWorkbook(res, { scope, tabId, from, to, dataSourc
       whereFor: (fromDate, toDate) => gateWhere({ fromDate, toDate }),
       from,
       to,
+      usedKeys,
     });
   }
   if (wanted.has(CENTER_SHEET)) {
@@ -621,6 +801,7 @@ async function streamCaneSeasonWorkbook(res, { scope, tabId, from, to, dataSourc
       whereFor: (fromDate, toDate) => cntWhere({ fromDate, toDate }),
       from,
       to,
+      usedKeys,
     });
   }
 
@@ -628,4 +809,255 @@ async function streamCaneSeasonWorkbook(res, { scope, tabId, from, to, dataSourc
   return filename;
 }
 
-module.exports = { streamCaneSeasonWorkbook, GATE_FIELDS, CENTER_FIELDS, TAB_RECORDS };
+/** Column keys for the logistics-tab single-sheet downloads (center records). */
+const LOGISTICS_RECORD_KEYS = {
+  'vehicle-holding2': [
+    'C.Code',
+    'C.Name',
+    'V.Code',
+    'V.Name',
+    'G.Code',
+    'G.Name',
+    'G.Father',
+    'Purchy No.',
+    'Mode Code of Transport',
+    'Mode Name of Transport',
+    'Purchy Issue Date (SMS Date)',
+    'Weighment Date (Purchy)',
+    'Purchased Quantity (Qtl.)',
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
+    'Tare Weighment @ Centre (Grower) (Date/Time) (6)',
+    'M_TokenDate_Time',
+  ],
+  'truck-transit': [
+    'C.Code',
+    'C.Name',
+    'V.Code',
+    'V.Name',
+    'G.Code',
+    'Purchy No.',
+    'Mode Code of Transport',
+    'Mode Name of Transport',
+    'Purchased Quantity (Qtl.)',
+    'CHALLAN',
+    'CH_DEP_DATE',
+    'KTOKENDATETIME',
+    'TT_GRODATETIME',
+    'TT_DATE',
+  ],
+  'truck-holding': [
+    'C.Code',
+    'C.Name',
+    'Purchy No.',
+    'Mode Name of Transport',
+    'Purchased Quantity (Qtl.)',
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
+    'Tare Weighment @ Centre (Grower) (Date/Time) (6)',
+    'CHALLAN',
+    'CH_DEP_DATE',
+    'KTOKENDATETIME',
+    'TT_GRODATETIME',
+    'TT_DATE',
+  ],
+};
+
+const LOGISTICS_SHEET_NAME = {
+  'vehicle-holding2': 'Vehicle Holding 2',
+  'truck-transit': 'Truck Transit',
+  'truck-holding': 'Truck Holding at Center',
+};
+
+function formatLogisticsExportDate(iso) {
+  const s = String(iso || '').slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!match) return s || '—';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${Number(match[3])}-${months[Number(match[2]) - 1]}-${match[1]}`;
+}
+
+/** Single-sheet center export with a title block, then column headers + rows. */
+async function writeLogisticsCenterSheet(workbook, {
+  name,
+  fields,
+  filters,
+  from,
+  to,
+  tabLabel,
+  centerName,
+  dataSource,
+  usedKeys,
+}) {
+  const columns = withBlueYellowGap(fields);
+  const sheet = workbook.addWorksheet(name, {
+    views: [{ state: 'frozen', ySplit: 6 }],
+  });
+  sheet.columns = columns.map((f, i) => ({
+    width: i === 0 ? Math.max(f.width || 12, 18) : i === 1 ? Math.max(f.width || 12, 36) : f.width,
+  }));
+
+  const lastCol = Math.max(columns.length, 2);
+  const lastLetter = columnLetter(lastCol - 1);
+  const dateLabel = `${formatLogisticsExportDate(from)} to ${formatLogisticsExportDate(to)}`;
+
+  const titleRow = sheet.addRow([`${tabLabel} — Center: ${centerName || 'All'}`]);
+  titleRow.height = 26;
+  sheet.mergeCells(`A1:${lastLetter}1`);
+  const titleCell = titleRow.getCell(1);
+  titleCell.font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } };
+  titleCell.fill = SHEET_TITLE_FILL;
+  titleCell.alignment = { vertical: 'middle', horizontal: 'left' };
+  for (let c = 1; c <= lastCol; c += 1) {
+    titleRow.getCell(c).fill = SHEET_TITLE_FILL;
+  }
+  titleRow.commit();
+
+  const metaRows = [
+    ['Center', centerName || 'All'],
+    ['Date range', dateLabel],
+    ['Transport mode', filters.mode || 'All'],
+    ['Source', dataSource || 'Database (MySQL)'],
+  ];
+  metaRows.forEach(([label, value], idx) => {
+    const rowNumber = idx + 2;
+    const row = sheet.addRow([label, value]);
+    row.height = 20;
+    sheet.mergeCells(`B${rowNumber}:${lastLetter}${rowNumber}`);
+    row.getCell(1).font = { bold: true };
+    row.getCell(1).fill = TITLE_FILL;
+    row.getCell(1).alignment = { vertical: 'middle' };
+    row.getCell(2).alignment = { vertical: 'middle', wrapText: true };
+    row.commit();
+  });
+
+  const header = sheet.addRow(columns.map((f) => fieldHeader(f)));
+  header.height = 60;
+  columns.forEach((f, i) => {
+    const cell = header.getCell(i + 1);
+    cell.font = { bold: true };
+    cell.fill = f.spacer ? undefined : headerFillFor(f, usedKeys);
+    cell.border = f.spacer ? undefined : HEADER_BORDER;
+    cell.alignment = HEADER_ALIGNMENT;
+  });
+  header.commit();
+  sheet.autoFilter = {
+    from: { row: 6, column: 1 },
+    to: { row: 6, column: columns.length },
+  };
+
+  const styles = columnStyles(columns);
+  const dataFields = columns.filter((f) => !f.spacer);
+  const select = dataFields.map((f, i) => `${f.sql} AS c${i}`).join(', ');
+  const sqlIndexByKey = new Map(dataFields.map((f, i) => [f.key, i]));
+  const days = await listDays('cnt_performance', 'report_date', cntWhere(filters));
+  let count = 0;
+  for (const day of days) {
+    const where = cntWhere({ ...filters, fromDate: day, toDate: day });
+    const [rows] = await mysqlPool.execute(
+      `SELECT ${select} FROM cnt_performance WHERE ${where.sql} ORDER BY id`,
+      where.params,
+    );
+    rows.forEach((raw) => {
+      const row = sheet.addRow([]);
+      const rowNumber = row.number;
+      columns.forEach((f, colIndex) => {
+        const cell = row.getCell(colIndex + 1);
+        if (f.spacer) {
+          cell.value = null;
+        } else if (f.formulaFrom) {
+          const sourceKeyIndex = sqlIndexByKey.get(f.formulaFrom);
+          const sourceColIndex = columns.findIndex((item) => item.key === f.formulaFrom);
+          const mins = cellValue(dataFields[sourceKeyIndex], raw[`c${sourceKeyIndex}`]);
+          const ref = `${columnLetter(sourceColIndex)}${rowNumber}`;
+          cell.value = mins == null ? null : { formula: `${ref}/60`, result: mins / 60 };
+        } else {
+          const sqlIndex = sqlIndexByKey.get(f.key);
+          cell.value = cellValue(f, raw[`c${sqlIndex}`]);
+        }
+        cell.style = styles[colIndex];
+      });
+      row.commit();
+    });
+    count += rows.length;
+  }
+  sheet.commit();
+  return count;
+}
+
+/**
+ * Single-sheet center-records download for logistics tabs.
+ * Requires a specific center so each row download is center-only.
+ */
+async function streamLogisticsRecordsWorkbook(res, {
+  tabId,
+  from,
+  to,
+  mode,
+  center,
+  challan,
+  dataSource,
+}) {
+  const keys = LOGISTICS_RECORD_KEYS[tabId];
+  if (!keys) {
+    const err = new Error('Download is only available for Vehicle Holding 2, Truck Transit, and Truck Holding.');
+    err.status = 400;
+    throw err;
+  }
+  if (!center || center === 'All') {
+    const err = new Error('Select a center row to download.');
+    err.status = 400;
+    throw err;
+  }
+  const byKey = new Map(CENTER_FIELDS.map((f) => [f.key, f]));
+  const fields = keys.map((key) => {
+    const f = byKey.get(key);
+    if (!f) {
+      const err = new Error(`Unknown export column: ${key}`);
+      err.status = 500;
+      throw err;
+    }
+    return f;
+  });
+
+  await ensureCaneLiveExportColumns();
+
+  const filters = {
+    fromDate: from,
+    toDate: to,
+    mode: mode && mode !== 'All' && mode !== 'Overall' ? mode : null,
+    center,
+    challan: challan || null,
+  };
+  const sheetName = LOGISTICS_SHEET_NAME[tabId] || 'Records';
+  const safeCenter = String(center).replace(/[^\w\-]+/g, '_').slice(0, 40);
+  const filename = `cane-${tabId}-${safeCenter}-${from}-to-${to}.xlsx`;
+  res.setHeader('Content-Type', XLSX_MIME);
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+    stream: res,
+    useStyles: true,
+    useSharedStrings: false,
+  });
+  await writeLogisticsCenterSheet(workbook, {
+    name: sheetName,
+    fields,
+    filters,
+    from,
+    to,
+    tabLabel: sheetName,
+    centerName: center,
+    dataSource,
+    usedKeys: new Set(keys),
+  });
+  await workbook.commit();
+  return filename;
+}
+
+module.exports = {
+  streamCaneSeasonWorkbook,
+  streamLogisticsRecordsWorkbook,
+  GATE_FIELDS,
+  CENTER_FIELDS,
+  TAB_RECORDS,
+  LOGISTICS_RECORD_KEYS,
+};
