@@ -6,8 +6,8 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, LabelList
 } from "recharts";
 import {
-  TrendingUp, TrendingDown, Activity, Truck, MapPin, Clock,
-  BarChart2, GitMerge, ArrowRightLeft, Sun, Moon, Filter, Loader2,
+  TrendingUp, TrendingDown, Minus, Activity, Truck, MapPin, Clock,
+  BarChart2, GitMerge, Sun, Moon, Filter, Loader2,
   Sprout, DoorOpen, Warehouse, Scale, Factory, Cog, ArrowRight, Award,
   Search, Trophy, Building2, ShieldCheck, Eye,
   ChevronLeft, ChevronRight, Target, CheckCircle2, AlertCircle, Package,
@@ -66,7 +66,7 @@ const SECTION_INFO = {
   // Vehicle handling
   "Vehicles Handled": "How many vehicles / parchies were handled at centers in this period.",
   // Center vehicle holding
-  "Avg Holding Time": "Average time from Katchha Token at Center to Tare Weighment at Center.",
+  "Avg Holding Time": "Average time from Katchha Token at Center to Gross Weighment at Center (all parchies — not an average of center or mode averages).",
   // Charts / tables
   "Purchase Split - Modewise": "How total cane is split across vehicle types (cart, trolly, truck).",
   "Cane Purchase Trend": "Day-by-day total cane purchased in this period.",
@@ -79,7 +79,7 @@ const SECTION_INFO = {
   "Vehicle Handling Trend (Mode wise)": "Day-by-day vehicle handling by vehicle type at centers.",
   "Centers with Most Vehicle Handled (Top 10)": "Top 10 centers by vehicles handled, shown by vehicle type.",
   "Centers with Least Vehicle Handled (Top 10)": "Bottom 10 centers by vehicles handled, shown by vehicle type.",
-  "Avg Holding Time at Centers - Trend": "Day-by-day average time from Katchha Token at Center to Tare Weighment at Center, by vehicle type.",
+  "Avg Holding Time at Centers - Trend": "Day-by-day average time from Katchha Token at Center to Gross Weighment at Center, by vehicle type.",
   "Vehicle vs Center Holding Time": "Each point is a center: holding time vs number of vehicles, coloured by vehicle type.",
   // Logistics KPIs — Center Vehicle Holding 2
   "Total Active Centers": "How many centers have vehicle activity in this period.",
@@ -568,7 +568,7 @@ const LOGISTICS_CFG = {
     maxScale: 7.0,
   },
   holding: {
-    entityLabel: "Holding Yard / Center",
+    entityLabel: "Center",
     timeLabel: "Holding Duration",
     volumeLabel: "Cane Qty (Qtls)",
     volumeUnit: "Qtls",
@@ -666,6 +666,42 @@ const SectionBusy = ({ dm = false, label = "Loading…", className = "" }) => (
 );
 
 /** Shared Logistics Command panel for the three SLA tabs. rows: [{name,time,volume,mode?}] */
+/** Compare strip under logistics top KPIs (same pattern as BiKpiCard). */
+const LogisticsKpiCompare = ({ delta, comparisonLabel, timeFilter = "", priorDisplay = "", dm = false, lowerBetter = false }) => {
+  if (!comparisonLabel) return null;
+  const hasDelta = delta != null && Number.isFinite(delta);
+  const tip = priorDisplay
+    ? `vs ${comparisonLabel}: ${priorDisplay}`
+    : undefined;
+  const isUp = hasDelta && delta > 0.05;
+  const isDown = hasDelta && delta < -0.05;
+  const isNeutral = hasDelta && !isUp && !isDown;
+  const isGood = lowerBetter ? isDown : isUp;
+  const isBad = lowerBetter ? isUp : isDown;
+  const badgeCls = !hasDelta
+    ? (dm ? "bg-slate-700 text-slate-300" : "bg-slate-100 text-slate-600")
+    : isNeutral
+      ? (dm ? "bg-slate-700 text-slate-300" : "bg-slate-100 text-slate-600")
+      : isGood
+        ? (dm ? "bg-emerald-500/20 text-emerald-400" : "bg-emerald-100 text-emerald-700")
+        : isBad
+          ? (dm ? "bg-rose-500/20 text-rose-400" : "bg-rose-100 text-rose-700")
+          : (dm ? "bg-slate-700 text-slate-300" : "bg-slate-100 text-slate-600");
+  return (
+    <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2" title={tip}>
+      {hasDelta && (
+        <span title={tip} className={`inline-flex min-w-[76px] items-center justify-center gap-1 whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-bold tabular-nums ${badgeCls}`}>
+          {isNeutral ? <Minus className="h-3 w-3" /> : isUp ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+          {Math.abs(delta).toFixed(1)}%
+        </span>
+      )}
+      <span title={tip} className={`min-w-0 truncate text-[10px] font-bold ${dm ? "text-slate-500" : "text-slate-400"}`}>
+        vs {comparisonLabel}{timeFilter ? ` ${timeFilter}` : ""}
+      </span>
+    </div>
+  );
+};
+
 const LogisticsCommandPanel = ({
   mode = "centers",
   rows = [],
@@ -676,6 +712,12 @@ const LogisticsCommandPanel = ({
   loadingBody = false,
   /** Optional plant-wide summary (e.g. purchy-level avg turnaround for Vehicle Holding 2). */
   kpiSummary = null,
+  /** Prior-period summary for compare deltas (same shape keys as kpiSummary). */
+  priorKpiSummary = null,
+  /** Prior center rows for SLA compliance compare: [{ time }]. */
+  priorRows = null,
+  comparisonLabel = "",
+  timeFilter = "",
   onDownloadCenter = null,
   downloadingCenter = null,
 }) => {
@@ -783,6 +825,26 @@ const LogisticsCommandPanel = ({
     };
   }, [kpiBase, sla, cfg.fastThreshold, kpiSummary]);
 
+  const priorKpis = useMemo(() => {
+    if (!comparisonLabel || (!priorKpiSummary && !(priorRows && priorRows.length))) return null;
+    const priorList = (priorRows || [])
+      .map((r) => ({ time: n(r.time ?? r.t) }))
+      .filter((r) => Number.isFinite(r.time));
+    const total = priorKpiSummary?.centerCount != null
+      ? n(priorKpiSummary.centerCount)
+      : (priorList.length || null);
+    const avgFromSummary = priorKpiSummary?.avgTime ?? priorKpiSummary?.avgHoldingHrs ?? priorKpiSummary?.avgTransitHrs;
+    const avg = avgFromSummary != null && avgFromSummary !== ""
+      ? n(avgFromSummary)
+      : (priorList.length ? priorList.reduce((s, r) => s + r.time, 0) / priorList.length : null);
+    const volFromSummary = priorKpiSummary?.volume ?? priorKpiSummary?.vehicleCount ?? priorKpiSummary?.challanQty;
+    const vol = volFromSummary != null ? n(volFromSummary) : null;
+    const compliancePct = priorList.length
+      ? (priorList.filter((r) => r.time <= sla).length / priorList.length) * 100
+      : null;
+    return { total, avg, vol, compliancePct };
+  }, [comparisonLabel, priorKpiSummary, priorRows, sla]);
+
   // Toolbar chip counts follow the visible ranked table, not the KPI strip.
   const listCounts = useMemo(() => {
     const total = ranked.length;
@@ -844,9 +906,19 @@ const LogisticsCommandPanel = ({
               <EntityIcon className="w-5 h-5" />
             </div>
           </div>
-          <p className="mt-2 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Live telemetry
-          </p>
+          {comparisonLabel ? (
+            <LogisticsKpiCompare
+              dm={dm}
+              comparisonLabel={comparisonLabel}
+              timeFilter={timeFilter}
+              delta={pctChange(kpis.total, priorKpis?.total)}
+              priorDisplay={priorKpis?.total != null ? n(priorKpis.total).toLocaleString("en-IN") : ""}
+            />
+          ) : (
+            <p className="mt-2 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Live telemetry
+            </p>
+          )}
         </div>
 
         <div className={`relative p-4 rounded-2xl border ${cardPopCls(dm)} ${cardCls}`}>
@@ -864,7 +936,18 @@ const LogisticsCommandPanel = ({
               <Clock className="w-5 h-5" />
             </div>
           </div>
-          <p className="mt-2 text-[10px] font-semibold text-slate-500">Lowest-first ranking</p>
+          {comparisonLabel ? (
+            <LogisticsKpiCompare
+              dm={dm}
+              comparisonLabel={comparisonLabel}
+              timeFilter={timeFilter}
+              delta={pctChange(kpis.avg, priorKpis?.avg)}
+              priorDisplay={priorKpis?.avg != null ? fmtHhMm(priorKpis.avg) : ""}
+              lowerBetter
+            />
+          ) : (
+            <p className="mt-2 text-[10px] font-semibold text-slate-500">Lowest-first ranking</p>
+          )}
         </div>
 
         <div className={`relative p-4 rounded-2xl border ${cardPopCls(dm)} ${cardCls}`}>
@@ -882,7 +965,17 @@ const LogisticsCommandPanel = ({
               <Package className="w-5 h-5" />
             </div>
           </div>
-          <p className="mt-2 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">{cfg.volumeUnit}</p>
+          {comparisonLabel ? (
+            <LogisticsKpiCompare
+              dm={dm}
+              comparisonLabel={comparisonLabel}
+              timeFilter={timeFilter}
+              delta={pctChange(kpis.vol, priorKpis?.vol)}
+              priorDisplay={priorKpis?.vol != null ? n(priorKpis.vol).toLocaleString("en-IN") : ""}
+            />
+          ) : (
+            <p className="mt-2 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">{cfg.volumeUnit}</p>
+          )}
         </div>
 
         <div className={`relative p-4 rounded-2xl border ${cardPopCls(dm)} ${cardCls}`}>
@@ -900,10 +993,20 @@ const LogisticsCommandPanel = ({
               <ShieldCheck className="w-5 h-5" />
             </div>
           </div>
-          <p className="mt-2 text-[10px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1">
-            <AlertCircle className="w-3.5 h-3.5" />
-            {kpis.breach} {cfg.entityNoun} exceeding SLA
-          </p>
+          {comparisonLabel ? (
+            <LogisticsKpiCompare
+              dm={dm}
+              comparisonLabel={comparisonLabel}
+              timeFilter={timeFilter}
+              delta={pctChange(kpis.compliancePct, priorKpis?.compliancePct)}
+              priorDisplay={priorKpis?.compliancePct != null ? `${n(priorKpis.compliancePct).toFixed(1)}%` : ""}
+            />
+          ) : (
+            <p className="mt-2 text-[10px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+              <AlertCircle className="w-3.5 h-3.5" />
+              {kpis.breach} {cfg.entityNoun} exceeding SLA
+            </p>
+          )}
         </div>
       </div>
       )}
@@ -1278,17 +1381,29 @@ const donutLabel = ({ cx, cy, midAngle, innerRadius, outerRadius, percent }) => 
 };
 
 const Gate1KpiCard = ({
-  title, value, delta, lowerBetter = false, icon: Icon, iconBg, iconColor, dm, info,
+  title, value, unit = "", delta, prior, priorDisplay, lowerBetter = false, icon: Icon, iconBg, iconColor, dm, info,
   comparisonLabel = "", timeFilter = "",
 }) => {
   const hasDelta = delta != null && Number.isFinite(delta);
   const mockValue = 100;
   const mockPyValue = hasDelta ? 100 / (1 + delta / 100) : 0;
+  const formattedPrior = (() => {
+    if (priorDisplay != null && priorDisplay !== "") return String(priorDisplay);
+    if (prior == null || prior === "") return "";
+    const p = n(prior);
+    if (!Number.isFinite(p)) return "";
+    // Match H:MM KPI cards (unit="hrs" or display already looks like time).
+    if (unit === "hrs" || (typeof value === "string" && /^\d+:\d{2}/.test(value))) return fmtHhMm(p);
+    if (Math.abs(p) >= 1000) return compact(p);
+    if (Number.isInteger(p)) return p.toLocaleString("en-IN");
+    return fmt(p);
+  })();
 
   return (
     <BiKpiCard
       title={title}
       displayValue={value}
+      unit={unit}
       value={mockValue}
       pyValue={mockPyValue}
       isDarkMode={dm}
@@ -1297,6 +1412,7 @@ const Gate1KpiCard = ({
       hideComparison={!comparisonLabel}
       showDelta={hasDelta}
       inverseColor={lowerBetter}
+      priorDisplay={formattedPrior}
       definition={resolveSectionInfo(title, info)}
     />
   );
@@ -1548,7 +1664,7 @@ function pctChange(curr, prior) {
 }
 
 /** % vs previous year — green when change is “good” for the metric. */
-const PyBadge = ({ curr, prior, lowerBetter = false, dm = false, label = "vs PY" }) => {
+const PyBadge = ({ curr, prior, lowerBetter = false, dm = false, label = "vs PY", priorDisplay }) => {
   const delta = pctChange(curr, prior);
   if (delta == null) return null;
   const isUp = delta > 0.05;
@@ -1560,8 +1676,10 @@ const PyBadge = ({ curr, prior, lowerBetter = false, dm = false, label = "vs PY"
     : isBad
       ? dm ? "bg-rose-500/20 text-rose-400" : "bg-rose-100 text-rose-700"
       : dm ? "bg-slate-700 text-slate-300" : "bg-slate-100 text-slate-600";
+  const period = String(label || "").replace(/^vs\s+/i, "").trim() || "prior";
+  const shown = priorDisplay != null && priorDisplay !== "" ? priorDisplay : fmt(prior);
   return (
-    <span className={`inline-flex items-center gap-0.5 mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold tabular-nums ${cls}`} title={`Prior year: ${fmt(prior)}`}>
+    <span className={`inline-flex items-center gap-0.5 mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold tabular-nums ${cls}`} title={`${period}: ${shown}`}>
       {isUp ? <TrendingUp className="w-2.5 h-2.5" /> : isDown ? <TrendingDown className="w-2.5 h-2.5" /> : null}
       {Math.abs(delta).toFixed(1)}% {label}
     </span>
@@ -1619,6 +1737,7 @@ function normalizeLiveData(data) {
     vehicleHandlingTrend: arr(data.vehicleHandlingTrend),
     holdingByCenter: arr(data.holdingByCenter),
     holdingSummary: data.holdingSummary ? normalizeRow(data.holdingSummary) : data.holdingSummary,
+    vehicleHoldingOverall: data.vehicleHoldingOverall != null ? n(data.vehicleHoldingOverall) : data.vehicleHoldingOverall,
     holdingTrend: arr(data.holdingTrend),
     yardHoldingTrend: arr(data.yardHoldingTrend),
     yardExceedTrend: arr(data.yardExceedTrend),
@@ -1644,6 +1763,16 @@ function normalizeLiveData(data) {
           procurementFlow: arr(data.prior.procurementFlow),
           gateYard: arr(data.prior.gateYard),
           gateMill: arr(data.prior.gateMill),
+          centerVehiclesByMode: arr(data.prior.centerVehiclesByMode),
+          vehicleHoldingOverall: data.prior.vehicleHoldingOverall != null
+            ? n(data.prior.vehicleHoldingOverall)
+            : data.prior.vehicleHoldingOverall,
+          holdingSummary: data.prior.holdingSummary ? normalizeRow(data.prior.holdingSummary) : data.prior.holdingSummary,
+          holdingByCenter: arr(data.prior.holdingByCenter),
+          transitSummary: data.prior.transitSummary ? normalizeRow(data.prior.transitSummary) : data.prior.transitSummary,
+          transitByCenter: arr(data.prior.transitByCenter),
+          truckHoldSummary: data.prior.truckHoldSummary ? normalizeRow(data.prior.truckHoldSummary) : data.prior.truckHoldSummary,
+          truckHoldByCenter: arr(data.prior.truckHoldByCenter),
         }
       : null,
   };
@@ -1662,14 +1791,18 @@ function formatSyncAge(isoDate) {
 
 const TABS=[
   {id:"procurement",label:"Procurement Summary",icon:BarChart2},
-  {id:"gate1",label:"Gate 1",icon:GitMerge},
-  {id:"gate2",label:"Gate 2",icon:ArrowRightLeft},
+  {id:"gate",label:"Gate",icon:GitMerge},
   {id:"center-purchase",label:"Center Purchase",icon:Activity},
   {id:"vehicle-handling",label:"Centre Vehicle Handling",icon:Truck},
   {id:"vehicle-holding",label:"Center Vehicle Holding",icon:Clock},
   {id:"vehicle-holding2",label:"Center Vehicle Holding 2",icon:Building2},
   {id:"truck-transit",label:"Truck Transit",icon:MapPin},
-  {id:"truck-holding",label:"Truck Holding",icon:Warehouse},
+  {id:"truck-holding",label:"Truck Holding at Center",icon:Warehouse},
+];
+
+const GATE_PAGES = [
+  { id: 1, label: "Page 1" },
+  { id: 2, label: "Page 2" },
 ];
 
 /** Fast KPI / filter packs — arrive independently of charts & tables. */
@@ -1677,8 +1810,7 @@ const CANE_SHELL_PACKS = "filters,kpis,gateSidebar,centerSidebar";
 /** Tab-specific chart / table packs. */
 const CANE_BODY_PACKS = {
   procurement: "procFlow,gateYard,gateMill",
-  gate1: "gateCharts",
-  gate2: "gate2Charts,gateYard,gateMill",
+  gate: "gateCharts,gate2Charts,gateYard,gateMill",
   "center-purchase": "centerPurchase",
   "vehicle-handling": "vehicleHandling",
   "vehicle-holding": "vehicleHolding",
@@ -1689,6 +1821,7 @@ const CANE_BODY_PACKS = {
 
 export default function CanePerformanceDashboard(){
   const[tab,setTab]=useState("procurement");
+  const[gatePage,setGatePage]=useState(1); // 1 = Gate 1, 2 = Gate 2
   const[dm,setDm]=useState(false);
   const[liveData, setLiveData] = useState(null);
   const[loading, setLoading] = useState(true); // true while either shell or body pending
@@ -1745,7 +1878,7 @@ export default function CanePerformanceDashboard(){
     try {
       await exportCaneSeasonWorkbook({
         scope,
-        tabId: tab,
+        tabId: tab === "gate" ? (gatePage === 2 ? "gate2" : "gate1") : tab,
         from: fromDate,
         to: toDate,
         seasonMapping,
@@ -1758,7 +1891,7 @@ export default function CanePerformanceDashboard(){
     } finally {
       setExporting(false);
     }
-  }, [exporting, tab, fromDate, toDate, seasonMapping, dbMinDateStr, dbMaxDateStr]);
+  }, [exporting, tab, gatePage, fromDate, toDate, seasonMapping, dbMinDateStr, dbMaxDateStr]);
 
   const handleLogisticsCenterDownload = useCallback(async (item) => {
     const centerName = item?.name;
@@ -2030,6 +2163,7 @@ export default function CanePerformanceDashboard(){
       vehicleHandlingTrend: list(next.vehicleHandlingTrend, prev.vehicleHandlingTrend),
       holdingByCenter: list(next.holdingByCenter, prev.holdingByCenter),
       holdingSummary: next.holdingSummary != null ? next.holdingSummary : prev.holdingSummary,
+      vehicleHoldingOverall: next.vehicleHoldingOverall != null ? next.vehicleHoldingOverall : prev.vehicleHoldingOverall,
       holdingTrend: list(next.holdingTrend, prev.holdingTrend),
       yardHoldingTrend: list(next.yardHoldingTrend, prev.yardHoldingTrend),
       yardExceedTrend: list(next.yardExceedTrend, prev.yardExceedTrend),
@@ -2039,7 +2173,36 @@ export default function CanePerformanceDashboard(){
       truckHoldByCenter: list(next.truckHoldByCenter, prev.truckHoldByCenter),
       truckHoldSummary: next.truckHoldSummary != null ? next.truckHoldSummary : prev.truckHoldSummary,
       dbRows: list(next.dbRows, prev.dbRows),
-      prior: Object.prototype.hasOwnProperty.call(next, "prior") ? next.prior : prev.prior,
+      // Deep-merge prior so shell (sidebar/kpis) and body (gateYard/…) keep their
+      // compare slices — a later pack response must not wipe an earlier one.
+      prior: (() => {
+        if (!Object.prototype.hasOwnProperty.call(next, "prior")) return prev.prior;
+        if (next.prior == null) return prev.prior ?? null;
+        if (!prev?.prior) return next.prior;
+        const pickArr = (a, b) => (Array.isArray(a) && a.length ? a : (Array.isArray(b) ? b : a));
+        return {
+          ...prev.prior,
+          ...next.prior,
+          kpis: next.prior.kpis != null ? next.prior.kpis : prev.prior.kpis,
+          sidebar: next.prior.sidebar != null ? next.prior.sidebar : prev.prior.sidebar,
+          centerSidebar: next.prior.centerSidebar != null ? next.prior.centerSidebar : prev.prior.centerSidebar,
+          overruns: pickArr(next.prior.overruns, prev.prior.overruns),
+          cntOverruns: pickArr(next.prior.cntOverruns, prev.prior.cntOverruns),
+          procurementFlow: pickArr(next.prior.procurementFlow, prev.prior.procurementFlow),
+          gateYard: pickArr(next.prior.gateYard, prev.prior.gateYard),
+          gateMill: pickArr(next.prior.gateMill, prev.prior.gateMill),
+          centerVehiclesByMode: pickArr(next.prior.centerVehiclesByMode, prev.prior.centerVehiclesByMode),
+          vehicleHoldingOverall: next.prior.vehicleHoldingOverall != null
+            ? next.prior.vehicleHoldingOverall
+            : prev.prior.vehicleHoldingOverall,
+          holdingSummary: next.prior.holdingSummary != null ? next.prior.holdingSummary : prev.prior.holdingSummary,
+          holdingByCenter: pickArr(next.prior.holdingByCenter, prev.prior.holdingByCenter),
+          transitSummary: next.prior.transitSummary != null ? next.prior.transitSummary : prev.prior.transitSummary,
+          transitByCenter: pickArr(next.prior.transitByCenter, prev.prior.transitByCenter),
+          truckHoldSummary: next.prior.truckHoldSummary != null ? next.prior.truckHoldSummary : prev.prior.truckHoldSummary,
+          truckHoldByCenter: pickArr(next.prior.truckHoldByCenter, prev.prior.truckHoldByCenter),
+        };
+      })(),
     };
   }, []);
 
@@ -2079,9 +2242,8 @@ export default function CanePerformanceDashboard(){
     shellParams.set("packs", CANE_SHELL_PACKS);
     const bodyParams = new URLSearchParams(queryKey);
     bodyParams.set("packs", bodyPacks);
-    // Prior-period compare is only needed for KPI deltas.
-    bodyParams.delete("pyFrom");
-    bodyParams.delete("pyTo");
+    // Keep pyFrom/pyTo on body too — Gate Page 2 KPIs compare against prior.gateYard
+    // (a body pack). Shell alone does not fetch gateYard for the prior window.
 
     const fetchPart = (qs, part) =>
       api.get(`/bi/cane-performance/procurement?${qs}`)
@@ -2414,7 +2576,7 @@ export default function CanePerformanceDashboard(){
             {TABS.map(t => {
               const I = t.icon;
               return (
-                <button key={t.id} onClick={() => setTab(t.id)}
+                <button key={t.id} onClick={() => { setTab(t.id); if (t.id === "gate") setGatePage(1); }}
                   className={`shrink-0 whitespace-nowrap flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[9px] font-black leading-tight transition-all sm:px-2 sm:text-[10px] ${
                     tab === t.id
                       ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
@@ -2659,7 +2821,28 @@ export default function CanePerformanceDashboard(){
           );
         })()}
 
-        {tab==="gate1"&&(() => {
+        {tab==="gate"&&(
+          <div className="mb-2 flex items-center gap-1">
+            {GATE_PAGES.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setGatePage(p.id)}
+                className={`rounded-md px-2.5 py-1 text-[10px] font-black transition-all ${
+                  gatePage === p.id
+                    ? "bg-blue-600 text-white shadow-md shadow-blue-500/20"
+                    : dm
+                      ? "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                      : "text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {tab==="gate"&&gatePage===1&&(() => {
           const sb = liveData?.sidebar;
           const avgOverrun = (() => {
             const list = liveData?.overruns || [];
@@ -2714,6 +2897,7 @@ export default function CanePerformanceDashboard(){
                 title="Total Cane Purchased (Qtls)"
                 value={sb ? compact(sb.totalCanePurchased) : "—"}
                 delta={pctChange(sb?.totalCanePurchased, prior?.sidebar?.totalCanePurchased)}
+                prior={prior?.sidebar?.totalCanePurchased}
                 icon={Sprout}
                 iconBg="#ccfbf1"
                 iconColor="#0d9488"
@@ -2723,6 +2907,7 @@ export default function CanePerformanceDashboard(){
                 title="No. of Parchy"
                 value={sb ? n(sb.noOfPurchy).toLocaleString("en-IN") : "—"}
                 delta={pctChange(sb?.noOfPurchy, prior?.sidebar?.noOfPurchy)}
+                prior={prior?.sidebar?.noOfPurchy}
                 icon={FileText}
                 iconBg="#e0e7ff"
                 iconColor="#4f46e5"
@@ -2732,6 +2917,7 @@ export default function CanePerformanceDashboard(){
                 title="Avg Parchy Size (Qtls)"
                 value={sb ? fmt(sb.avgPurchySize) : "—"}
                 delta={pctChange(sb?.avgPurchySize, prior?.sidebar?.avgPurchySize)}
+                prior={prior?.sidebar?.avgPurchySize}
                 icon={Scale}
                 iconBg="#ede9fe"
                 iconColor="#7c3aed"
@@ -2741,6 +2927,7 @@ export default function CanePerformanceDashboard(){
                 title="Avg Parchy Overrun (Qtls)"
                 value={avgOverrun != null ? fmt(avgOverrun) : "—"}
                 delta={pctChange(avgOverrun, priorAvgOverrun)}
+                prior={priorAvgOverrun}
                 lowerBetter
                 icon={AlertTriangle}
                 iconBg="#ffedd5"
@@ -2876,7 +3063,7 @@ export default function CanePerformanceDashboard(){
           );
         })()}
 
-        {tab==="gate2"&&(() => {
+        {tab==="gate"&&gatePage===2&&(() => {
           if (loadingBody) {
             return (
               <div className={`rounded-2xl border ${dm ? "border-slate-800 bg-slate-900" : "border-slate-200 bg-white"}`}>
@@ -2973,10 +3160,18 @@ export default function CanePerformanceDashboard(){
             ? gate2Modes.reduce((s, m) => s + n(m.devGateYard) + n(m.devCenterYard), 0)
             : null;
           const pyYard = prior?.gateYard || [];
-          const priorTotalVeh = pyYard.reduce((s, x) => s + n(x.vehicles), 0) || null;
-          const priorAvgHold = weightedYardAvg(pyYard, "avgYardHrs", "vehicles");
-          const priorMaxHold = pyYard.length ? Math.max(...pyYard.map((x) => n(x.maxYardHrs))) : null;
-          const priorExceed = pyYard.reduce((s, x) => s + n(x.devOver8H), 0);
+          const priorTotalVeh = pyYard.length
+            ? (pyYard.reduce((s, x) => s + n(x.vehicles), 0) || null)
+            : null;
+          const priorAvgHold = pyYard.length
+            ? weightedYardAvg(pyYard, "avgYardHrs", "vehicles")
+            : null;
+          const priorMaxHold = pyYard.length
+            ? Math.max(...pyYard.map((x) => n(x.maxYardHrs)))
+            : null;
+          const priorExceed = pyYard.length
+            ? pyYard.reduce((s, x) => s + n(x.devOver8H), 0)
+            : null;
 
           const holdingSeries = (() => {
             const byDate = {};
@@ -3025,6 +3220,7 @@ export default function CanePerformanceDashboard(){
                 title="Total Vehicles"
                 value={totalVeh != null ? totalVeh.toLocaleString("en-IN") : "—"}
                 delta={pctChange(totalVeh, priorTotalVeh)}
+                prior={priorTotalVeh}
                 icon={Truck}
                 iconBg="#dbeafe"
                 iconColor="#2563eb"
@@ -3034,6 +3230,7 @@ export default function CanePerformanceDashboard(){
                 title="Avg Yard Holding"
                 value={avgHold != null ? fmtHhMm(avgHold) : "—"}
                 delta={pctChange(avgHold, priorAvgHold)}
+                prior={priorAvgHold}
                 lowerBetter
                 icon={Clock}
                 iconBg="#ccfbf1"
@@ -3044,6 +3241,7 @@ export default function CanePerformanceDashboard(){
                 title="Max Yard Holding"
                 value={maxHold != null ? fmtHhMm(maxHold) : "—"}
                 delta={pctChange(maxHold, priorMaxHold)}
+                prior={priorMaxHold}
                 lowerBetter
                 icon={Activity}
                 iconBg="#ffedd5"
@@ -3054,6 +3252,7 @@ export default function CanePerformanceDashboard(){
                 title="Vehicles Exceeding (>8 Hrs)"
                 value={exceedTotal != null ? exceedTotal.toLocaleString("en-IN") : "—"}
                 delta={pctChange(exceedTotal, priorExceed)}
+                prior={priorExceed}
                 lowerBetter
                 icon={AlertTriangle}
                 iconBg="#fee2e2"
@@ -3228,6 +3427,7 @@ export default function CanePerformanceDashboard(){
                 title="Cane Purchased (Qtls)"
                 value={cs ? compact(cs.totalCanePurchased) : "—"}
                 delta={pctChange(cs?.totalCanePurchased, prior?.centerSidebar?.totalCanePurchased)}
+                prior={prior?.centerSidebar?.totalCanePurchased}
                 icon={Sprout}
                 iconBg="#ccfbf1"
                 iconColor="#0d9488"
@@ -3237,6 +3437,7 @@ export default function CanePerformanceDashboard(){
                 title="No. of Purchy"
                 value={cs ? n(cs.noOfPurchy).toLocaleString("en-IN") : "—"}
                 delta={pctChange(cs?.noOfPurchy, prior?.centerSidebar?.noOfPurchy)}
+                prior={prior?.centerSidebar?.noOfPurchy}
                 icon={FileText}
                 iconBg="#e0e7ff"
                 iconColor="#4f46e5"
@@ -3246,6 +3447,7 @@ export default function CanePerformanceDashboard(){
                 title="Avg Parchi Size (Qtls)"
                 value={cs ? fmt(cs.avgParchiSize) : "—"}
                 delta={pctChange(cs?.avgParchiSize, prior?.centerSidebar?.avgParchiSize)}
+                prior={prior?.centerSidebar?.avgParchiSize}
                 icon={Scale}
                 iconBg="#ede9fe"
                 iconColor="#7c3aed"
@@ -3255,6 +3457,7 @@ export default function CanePerformanceDashboard(){
                 title="Trips (C to G)"
                 value={cs ? n(cs.trips).toLocaleString("en-IN") : "—"}
                 delta={pctChange(cs?.trips, prior?.centerSidebar?.trips)}
+                prior={prior?.centerSidebar?.trips}
                 icon={Truck}
                 iconBg="#ffedd5"
                 iconColor="#ea580c"
@@ -3264,6 +3467,7 @@ export default function CanePerformanceDashboard(){
                 title="Avg Parchi Overrun (Qtls)"
                 value={avgOverrun != null ? fmt(avgOverrun) : "—"}
                 delta={pctChange(avgOverrun, priorAvgOverrun)}
+                prior={priorAvgOverrun}
                 lowerBetter
                 icon={AlertTriangle}
                 iconBg="#fee2e2"
@@ -3532,12 +3736,36 @@ export default function CanePerformanceDashboard(){
 
         {tab==="vehicle-handling"&&(() => {
           const handled = liveData?.centerSidebar?.noOfPurchy;
-          const modeRows = (liveData?.centerVehiclesByMode || []).map((m) => ({
-            mode: shortModeLabel(m.mode),
-            full: m.mode,
-            vehicles: n(m.vehicles),
-            fill: gate1ModeColor(m.mode),
-          }));
+          // Always include 18/36/45/63 (and any other modes from API) — do not drop
+          // lower-volume modes like 36Q by taking only top 3.
+          const STANDARD_VH_MODES = ["18 QCART", "36 QTROLLY", "45 QTROLLY", "63 QTROLLY"];
+          const findModeRow = (rows, full) => {
+            const list = rows || [];
+            const exact = list.find((r) => r.mode === full);
+            if (exact) return exact;
+            const prefix = String(full).split(/\s+/)[0];
+            return list.find((r) => String(r.mode || "").includes(prefix)) || null;
+          };
+          const rawModes = liveData?.centerVehiclesByMode || [];
+          const modeRows = [
+            ...STANDARD_VH_MODES.map((full) => {
+              const m = findModeRow(rawModes, full);
+              return {
+                mode: shortModeLabel(full),
+                full,
+                vehicles: n(m?.vehicles),
+                fill: gate1ModeColor(full),
+              };
+            }),
+            ...rawModes
+              .filter((m) => !STANDARD_VH_MODES.some((s) => s === m.mode || String(m.mode || "").includes(String(s).split(/\s+/)[0])))
+              .map((m) => ({
+                mode: shortModeLabel(m.mode),
+                full: m.mode,
+                vehicles: n(m.vehicles),
+                fill: gate1ModeColor(m.mode),
+              })),
+          ];
           const handlingTrend = (() => {
             const byDate = {};
             (liveData?.vehicleHandlingTrend || []).forEach((r) => {
@@ -3560,7 +3788,21 @@ export default function CanePerformanceDashboard(){
           })();
           const softTick = { fill: "#94a3b8", fontSize: 10, fontWeight: 600 };
           const softGrid = dm ? "#1e293b" : "#f1f5f9";
-          const topModes = [...modeRows].sort((a, b) => b.vehicles - a.vehicles).slice(0, 3);
+          const priorVehiclesByMode = (() => {
+            const m = {};
+            (prior?.centerVehiclesByMode || []).forEach((r) => {
+              if (!r?.mode) return;
+              m[r.mode] = n(r.vehicles);
+              const prefix = String(r.mode).split(/\s+/)[0];
+              if (prefix) m[prefix] = n(r.vehicles);
+            });
+            return m;
+          })();
+          const priorForMode = (full) => {
+            if (priorVehiclesByMode[full] != null) return priorVehiclesByMode[full];
+            const prefix = String(full).split(/\s+/)[0];
+            return priorVehiclesByMode[prefix];
+          };
 
           const SoftTable = ({ title, rows }) => (
             <Gate1Panel title={title} subtitle={rangeLabel} compareLabel={kpiCompareLabel} dm={dm} className="min-h-[280px]" bodyClassName="p-0">
@@ -3604,22 +3846,25 @@ export default function CanePerformanceDashboard(){
                 <SectionBusy dm={dm} label="Loading KPIs…" className="min-h-[110px]" />
               </div>
             ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
               <Gate1KpiCard comparisonLabel={kpiCompareLabel} timeFilter={kpiTimeFilter}
                 dm={dm}
                 title="Vehicles Handled"
                 value={handled != null ? (n(handled) >= 1000 ? compact(handled) : n(handled).toLocaleString("en-IN")) : "—"}
                 delta={pctChange(handled, prior?.centerSidebar?.noOfPurchy)}
+                prior={prior?.centerSidebar?.noOfPurchy}
                 icon={Truck}
                 iconBg="#dbeafe"
                 iconColor="#2563eb"
               />
-              {!loadingBody && topModes.map((m) => (
+              {!loadingBody && modeRows.map((m) => (
                 <Gate1KpiCard comparisonLabel={kpiCompareLabel} timeFilter={kpiTimeFilter}
                   key={m.full}
                   dm={dm}
                   title={m.full}
                   value={m.vehicles.toLocaleString("en-IN")}
+                  delta={pctChange(m.vehicles, priorForMode(m.full))}
+                  prior={priorForMode(m.full)}
                   icon={Truck}
                   iconBg={`${m.fill}22`}
                   iconColor={m.fill}
@@ -3753,12 +3998,23 @@ export default function CanePerformanceDashboard(){
               h: x.hours != null ? n(x.hours) : n(x.h),
               color: gate1ModeColor(x.mode),
             }));
-          const overallAvg = holdModes.length
-            ? holdModes.reduce((a, m) => a + m.h, 0) / holdModes.length
-            : null;
+          // One purchy-level AVG across all rows — not AVG of mode/center averages.
+          const overallAvg = (() => {
+            const fromSql = liveData?.vehicleHoldingOverall;
+            if (fromSql != null && Number.isFinite(n(fromSql))) return n(fromSql);
+            const flow = (liveData?.procurementFlow || []).filter((r) => n(r.isCenter) === 1);
+            const trips = flow.reduce((s, r) => s + n(r.trips), 0);
+            if (!trips) return null;
+            return flow.reduce((s, r) => s + n(r.avgCenterWait) * n(r.trips), 0) / trips;
+          })();
           const priorOverall = (() => {
-            const vals = Object.values(priorHoldByMode).map(n).filter((v) => v > 0);
-            return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+            if (prior?.vehicleHoldingOverall != null && Number.isFinite(n(prior.vehicleHoldingOverall))) {
+              return n(prior.vehicleHoldingOverall);
+            }
+            const flow = (prior?.procurementFlow || []).filter((r) => n(r.isCenter) === 1);
+            const trips = flow.reduce((s, r) => s + n(r.trips), 0);
+            if (!trips) return null;
+            return flow.reduce((s, r) => s + n(r.avgCenterWait) * n(r.trips), 0) / trips;
           })();
           const holdingTrend = (() => {
             const byDate = {};
@@ -3793,7 +4049,9 @@ export default function CanePerformanceDashboard(){
                 dm={dm}
                 title="Avg Holding Time"
                 value={overallAvg != null ? fmtHhMm(overallAvg) : "—"}
+                unit="hrs"
                 delta={pctChange(overallAvg, priorOverall)}
+                prior={priorOverall}
                 lowerBetter
                 icon={Clock}
                 iconBg="#ccfbf1"
@@ -3805,7 +4063,9 @@ export default function CanePerformanceDashboard(){
                   dm={dm}
                   title={m.mode}
                   value={fmtHhMm(m.h)}
+                  unit="hrs"
                   delta={pctChange(m.h, priorHoldByMode[m.mode])}
+                  prior={priorHoldByMode[m.mode]}
                   lowerBetter
                   icon={Clock}
                   iconBg={`${m.color}22`}
@@ -3957,6 +4217,12 @@ export default function CanePerformanceDashboard(){
             loadingKpis={loadingBody}
             loadingBody={loadingBody}
             kpiSummary={liveData?.holdingSummary || null}
+            priorKpiSummary={prior?.holdingSummary || null}
+            priorRows={(prior?.holdingByCenter || [])
+              .filter((r) => !r.mode || r.mode === "Overall")
+              .map((r) => ({ time: n(r.holdingHrs) }))}
+            comparisonLabel={kpiCompareLabel}
+            timeFilter={kpiTimeFilter}
             onDownloadCenter={handleLogisticsCenterDownload}
             downloadingCenter={recordsDownloadingCenter}
             rows={(liveData?.holdingByCenter || []).map((r) => ({
@@ -3976,6 +4242,10 @@ export default function CanePerformanceDashboard(){
             loadingKpis={loadingBody}
             loadingBody={loadingBody}
             kpiSummary={liveData?.transitSummary || null}
+            priorKpiSummary={prior?.transitSummary || null}
+            priorRows={(prior?.transitByCenter || []).map((r) => ({ time: n(r.transitHrs) }))}
+            comparisonLabel={kpiCompareLabel}
+            timeFilter={kpiTimeFilter}
             onDownloadCenter={handleLogisticsCenterDownload}
             downloadingCenter={recordsDownloadingCenter}
             rows={(liveData?.transitByCenter || []).map((r) => ({
@@ -3994,13 +4264,24 @@ export default function CanePerformanceDashboard(){
             loadingKpis={loadingKpis}
             loadingBody={loadingBody}
             kpiSummary={{
-              // Same field as Procurement "Truck Holding at Center" (purchy-row AVG of challan max / 60).
+              // Same field as Procurement "Avg. Truck Holding Time at Center" (purchy-row AVG of challan max / 60).
               avgHoldingHrs: liveData?.kpis?.truckHolding,
               centerCount: liveData?.truckHoldSummary?.centerCount
                 ?? (liveData?.truckHoldByCenter || []).length,
               challanQty: liveData?.truckHoldSummary?.challanQty
                 ?? (liveData?.truckHoldByCenter || []).reduce((s, r) => s + n(r.challanQty), 0),
             }}
+            priorKpiSummary={{
+              avgHoldingHrs: prior?.kpis?.truckHolding ?? prior?.truckHoldSummary?.avgHoldingHrs,
+              centerCount: prior?.truckHoldSummary?.centerCount
+                ?? (prior?.truckHoldByCenter || []).length
+                ?? null,
+              challanQty: prior?.truckHoldSummary?.challanQty
+                ?? (prior?.truckHoldByCenter || []).reduce((s, r) => s + n(r.challanQty), 0),
+            }}
+            priorRows={(prior?.truckHoldByCenter || []).map((r) => ({ time: n(r.holdingHrs) }))}
+            comparisonLabel={kpiCompareLabel}
+            timeFilter={kpiTimeFilter}
             onDownloadCenter={handleLogisticsCenterDownload}
             downloadingCenter={recordsDownloadingCenter}
             rows={(liveData?.truckHoldByCenter || []).map((r) => ({

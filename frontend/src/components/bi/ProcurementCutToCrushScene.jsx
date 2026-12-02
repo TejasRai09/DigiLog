@@ -639,7 +639,7 @@ function Canvas({
       <section className="absolute left-[190px] top-[736px] z-[1] hover:z-[20] box-border flex h-[106px] w-[410px] flex-col items-center justify-center gap-[2px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] px-[18px] py-[8px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
         <h2 className="m-0 flex items-center gap-[7px] text-[14px] font-bold text-[#55675c]">
           <Clock size={16} color="#c0271c" />
-          Truck Holding at Center
+          Avg. Truck Holding Time at Center
           <InfoTip text={"Gross Weighment at Center to Challan Issue at Center\n(Center trucks only)"} align="center" />
         </h2>
         <div className="flex items-baseline gap-[6px]">
@@ -748,7 +748,7 @@ function Canvas({
           <div>
           <h2 className="m-0 flex items-center gap-[6px] text-[12px] font-bold leading-[15px] text-[#55675c]">
             <Clock size={13} color="#2f7d4a" />
-            Center Trucks Waiting at Yard
+            Avg. Yard Holding Time – Center Trucks
             <InfoTip text={"Katchha Token at Yard to Gross weighment at mill gate\n(Center trucks only)\nVehicles = count of Purchy No."} align="left" />
           </h2>
           <div className="flex items-baseline gap-[4px]">
@@ -794,7 +794,7 @@ function Canvas({
       <section className="absolute left-[1030px] top-[742px] z-[1] hover:z-[20] box-border flex h-[178px] w-[252px] flex-col items-center justify-center gap-[8px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] p-[18px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
         <h2 className="m-0 flex items-center gap-[7px] text-[14px] font-bold text-[#55675c]">
           <Clock size={16} color="#c0271c" />
-          Waiting Time
+          Avg. Yard Holding Time (Center Trucks)
           <InfoTip
             text={"Vehicle-weighted avg of farmers vehicles + center trucks yard wait"}
             align="center"
@@ -822,7 +822,7 @@ function Canvas({
       <section className="absolute left-[1534px] top-[150px] z-[1] hover:z-[20] box-border flex h-[250px] w-[306px] flex-col rounded-[18px] border border-t-[5px] border-[#cfe0d2] border-t-[#2f7d4a] bg-[#ffffff] px-[20px] pb-[8px] pt-[18px] shadow-[0_10px_26px_rgba(18,55,42,0.1)]">
         <h3 className="[margin:0_0_8px] flex items-center gap-[9px] text-[19px] font-extrabold text-[#12372a]">
           <Clock size={21} color="#2f7d4a" />
-          Time at Donga
+          Avg. Time at Donga
         </h3>
         <div className="flex flex-1 items-center justify-between gap-[8px]">
           <div className="flex items-center gap-[6px] text-[14px] font-bold text-[#55675c]">
@@ -984,23 +984,24 @@ function Canvas({
           <InfoTip
             title="Cane-qty weighted holding time"
             lines={[
-              "Overall: center trucks + farmer vehicles",
-              "Center: Katchha Token at Center → Gross at mill gate",
               "Gate: Katchha Token at Yard → Gross at mill gate",
+              "Center: Katchha Token at Center → Gross at mill gate",
+              "Overall: center trucks + farmer vehicles",
             ]}
             align="right"
           />
         </h2>
         <div className="flex flex-1 items-center justify-between gap-[8px]">
           <div className="flex items-center gap-[6px] text-[13px] font-bold text-[#55675c]">
-            <span>Overall</span>
+            <span>Gate vehicles</span>
+            <InfoTip text={"Katchha Token at Yard → Gross at mill gate"} align="left" />
           </div>
           <div className="flex flex-col items-end gap-[1px]">
-            <span className="text-[34px] font-extrabold leading-[38px] text-[#12372a] tabular-nums">{caneHolding}</span>
+            <span className="text-[34px] font-extrabold leading-[38px] text-[#12372a] tabular-nums">{caneHoldingGate}</span>
             <Change
-              delta={caneHoldDelta}
+              delta={caneHoldGateDelta}
               compareLabel={compareLabel}
-              priorValue={caneHoldPrior}
+              priorValue={caneHoldGatePrior}
               suffix=" vs PY"
               className="rounded-[10px] px-[8px] py-[2px] text-[11px] font-extrabold"
             />
@@ -1024,15 +1025,14 @@ function Canvas({
         </div>
         <div className="flex flex-1 items-center justify-between gap-[8px] border-t border-t-[#e8dcc0]">
           <div className="flex items-center gap-[6px] text-[13px] font-bold text-[#55675c]">
-            <span>Gate vehicles</span>
-            <InfoTip text={"Katchha Token at Yard → Gross at mill gate"} align="left" />
+            <span>Overall</span>
           </div>
           <div className="flex flex-col items-end gap-[1px]">
-            <span className="text-[34px] font-extrabold leading-[38px] text-[#12372a] tabular-nums">{caneHoldingGate}</span>
+            <span className="text-[34px] font-extrabold leading-[38px] text-[#12372a] tabular-nums">{caneHolding}</span>
             <Change
-              delta={caneHoldGateDelta}
+              delta={caneHoldDelta}
               compareLabel={compareLabel}
-              priorValue={caneHoldGatePrior}
+              priorValue={caneHoldPrior}
               suffix=" vs PY"
               className="rounded-[10px] px-[8px] py-[2px] text-[11px] font-extrabold"
             />
@@ -1145,7 +1145,7 @@ function ProcurementCutToCrushScene({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const farmTable = useMemo(
-    () => splitTable(centerVehRows, ["Mode", "Vehicles", "Cane (Q)", "Farmer Vehicle\nHolding Time"], ["mode", "veh", "cane", "time"]),
+    () => splitTable(centerVehRows, ["Mode", "Vehicles", "Cane (Q)", "Avg. Farmer Vehicle\nHolding Time"], ["mode", "veh", "cane", "time"]),
     [centerVehRows],
   );
   const yardTable = useMemo(

@@ -167,12 +167,12 @@ const CENTER_FIELDS = [
   field('Harvest (Date/Time)', 'Harvest (Date/Time)', { sql: stamp('harvest_datetime'), type: 'text', width: 20 }),
   field(
     'Gross Weighment @ Centre (Grower) (Date/Time)',
-    dual('Gross Weighment @ Centre (Grower) (Date/Time)', 'Gross Weighment at Center (Center trucks)'),
+    dual('Gross Weighment @ Centre (Grower) (Date/Time)', 'Gross Weighment at Center (Center vehicles)'),
     { letter: 'A', sql: stamp('gross_weighment_centre'), type: 'text', width: 54 },
   ),
   field(
     'Tare Weighment @ Centre (Grower) (Date/Time) (6)',
-    dual('Tare Weighment @ Centre (Grower) (Date/Time) (6)', 'Tare Weighment at Center (Center trucks)'),
+    dual('Tare Weighment @ Centre (Grower) (Date/Time) (6)', 'Tare Weighment at Center (Center vehicles)'),
     { letter: 'B', sql: stamp('tare_weighment_centre'), type: 'text', width: 54 },
   ),
   field('CHALLAN', 'CHALLAN', { sql: 'challan_no', type: 'id', width: 12 }),
@@ -864,7 +864,7 @@ const LOGISTICS_RECORD_KEYS = {
 const LOGISTICS_SHEET_NAME = {
   'vehicle-holding2': 'Vehicle Holding 2',
   'truck-transit': 'Truck Transit',
-  'truck-holding': 'Truck Holding',
+  'truck-holding': 'Truck Holding at Center',
 };
 
 function formatLogisticsExportDate(iso) {

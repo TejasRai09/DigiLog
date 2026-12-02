@@ -115,6 +115,8 @@ const BASE_PACKS = ['filters', 'kpis', 'procFlow', 'gateYard', 'gateMill', 'gate
 /** Which query packs each DigiLog tab needs */
 const TAB_PACKS = {
   procurement: [...BASE_PACKS],
+  gate: [...BASE_PACKS, 'gateCharts', 'gate2Charts'],
+  // Legacy tab ids still used by season Excel export sheets.
   gate1: [...BASE_PACKS, 'gateCharts'],
   gate2: [...BASE_PACKS, 'gate2Charts'],
   'center-purchase': [...BASE_PACKS, 'centerPurchase'],
@@ -518,10 +520,10 @@ async function runPack(name, ctx) {
           ),
           mysqlPool.execute(
             `SELECT IFNULL(center,'Unknown') as c,
-              SUM(CASE WHEN transport_mode='18 QCART' THEN 1 ELSE 0 END) as m18,
-              SUM(CASE WHEN transport_mode='36 QTROLLY' THEN 1 ELSE 0 END) as m36,
-              SUM(CASE WHEN transport_mode='45 QTROLLY' THEN 1 ELSE 0 END) as m45,
-              SUM(CASE WHEN transport_mode='63 QTROLLY' THEN 1 ELSE 0 END) as m63,
+              SUM(CASE WHEN transport_mode LIKE '18%' THEN 1 ELSE 0 END) as m18,
+              SUM(CASE WHEN transport_mode LIKE '36%' THEN 1 ELSE 0 END) as m36,
+              SUM(CASE WHEN transport_mode LIKE '45%' THEN 1 ELSE 0 END) as m45,
+              SUM(CASE WHEN transport_mode LIKE '63%' THEN 1 ELSE 0 END) as m63,
               COUNT(purchy_no) as total
             FROM cnt_performance WHERE ${c.sql}
             GROUP BY center ORDER BY total DESC LIMIT 10`,
@@ -529,10 +531,10 @@ async function runPack(name, ctx) {
           ),
           mysqlPool.execute(
             `SELECT IFNULL(center,'Unknown') as c,
-              SUM(CASE WHEN transport_mode='18 QCART' THEN 1 ELSE 0 END) as m18,
-              SUM(CASE WHEN transport_mode='36 QTROLLY' THEN 1 ELSE 0 END) as m36,
-              SUM(CASE WHEN transport_mode='45 QTROLLY' THEN 1 ELSE 0 END) as m45,
-              SUM(CASE WHEN transport_mode='63 QTROLLY' THEN 1 ELSE 0 END) as m63,
+              SUM(CASE WHEN transport_mode LIKE '18%' THEN 1 ELSE 0 END) as m18,
+              SUM(CASE WHEN transport_mode LIKE '36%' THEN 1 ELSE 0 END) as m36,
+              SUM(CASE WHEN transport_mode LIKE '45%' THEN 1 ELSE 0 END) as m45,
+              SUM(CASE WHEN transport_mode LIKE '63%' THEN 1 ELSE 0 END) as m63,
               COUNT(purchy_no) as total
             FROM cnt_performance WHERE ${c.sql}
             GROUP BY center ORDER BY total ASC LIMIT 10`,
@@ -553,31 +555,49 @@ async function runPack(name, ctx) {
       };
     }
     case 'vehicleHolding': {
-      const [[procurementFlow], [holdingTrend], [scatterData]] = await Promise.all([
+      // Same clock as Procurement center table (farmerVehicleHold):
+      // Katchha Token at Center → Gross Weighment at Center. Purchy-level AVG
+      // per mode (and overall KPI is trip-weighted — not AVG of mode/center AVGs).
+      const holdHrs = `TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gross_weighment_centre) / 60.0`;
+      const holdOk = `vehicle_arrival_center IS NOT NULL
+        AND gross_weighment_centre IS NOT NULL
+        AND ${holdHrs} >= 0`;
+      const [[procurementFlow], [holdingTrend], [scatterData], [overallRows]] = await Promise.all([
         mysqlPool.execute(
           `SELECT IFNULL(transport_mode,'Unknown') as mode, 1 as isCenter,
             COUNT(purchy_no) as trips,
-            IFNULL(AVG(holding_time_center),0) as avgCenterWait
+            IFNULL(AVG(CASE WHEN ${holdOk} THEN ${holdHrs} END),0) as avgCenterWait,
+            IFNULL(AVG(CASE WHEN ${holdOk} THEN ${holdHrs} END),0) as farmerVehicleHold
           FROM cnt_performance WHERE ${c.sql}
           GROUP BY transport_mode`,
           c.params
         ),
         mysqlPool.execute(
           `SELECT report_date as date, IFNULL(transport_mode,'Unknown') as mode,
-            AVG(holding_time_center) as holdingHrs
+            IFNULL(AVG(CASE WHEN ${holdOk} THEN ${holdHrs} END),0) as holdingHrs
           FROM cnt_performance WHERE ${c.sql}
           GROUP BY report_date, transport_mode ORDER BY date`,
           c.params
         ),
         mysqlPool.execute(
           `SELECT IFNULL(center,'Unknown') as center, IFNULL(transport_mode,'Unknown') as mode,
-            AVG(holding_time_center) as h, COUNT(purchy_no) as v
+            IFNULL(AVG(CASE WHEN ${holdOk} THEN ${holdHrs} END),0) as h, COUNT(purchy_no) as v
           FROM cnt_performance WHERE ${c.sql}
           GROUP BY center, transport_mode`,
           c.params
         ),
+        mysqlPool.execute(
+          `SELECT IFNULL(AVG(CASE WHEN ${holdOk} THEN ${holdHrs} END),0) as avgHoldingHrs
+          FROM cnt_performance WHERE ${c.sql}`,
+          c.params
+        ),
       ]);
-      return { procurementFlow, holdingTrend, scatterData };
+      return {
+        procurementFlow,
+        holdingTrend,
+        scatterData,
+        vehicleHoldingOverall: Number(overallRows?.[0]?.avgHoldingHrs || 0),
+      };
     }
     case 'holdingByCenter': {
       // Overall = all modes per center; mode rows = 18/36/45/63 for Vehicle Holding 2 toggles.
@@ -864,6 +884,16 @@ async function getMysqlCanePerformanceData(from, to, opts = {}) {
       // forward them so the frontend can build real "vs last period" deltas for the summary KPI strip.
       gateYard: prior.gateYard || [],
       gateMill: prior.gateMill || [],
+      // Vehicle Handling mode KPIs compare against prior mode vehicle counts.
+      centerVehiclesByMode: prior.centerVehiclesByMode || [],
+      vehicleHoldingOverall: prior.vehicleHoldingOverall,
+      // Last-three logistics tabs (Holding 2 / Transit / Truck Holding).
+      holdingSummary: prior.holdingSummary || null,
+      holdingByCenter: prior.holdingByCenter || [],
+      transitSummary: prior.transitSummary || null,
+      transitByCenter: prior.transitByCenter || [],
+      truckHoldSummary: prior.truckHoldSummary || null,
+      truckHoldByCenter: prior.truckHoldByCenter || [],
     };
   }
 
