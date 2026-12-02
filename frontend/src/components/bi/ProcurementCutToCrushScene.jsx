@@ -179,7 +179,7 @@ function InfoTip({ text, title, lines, align = "right", className = "" }) {
               {lines.map((line) => (
                 <span key={line}>{line}</span>
               ))}
-            </span>
+      </span>
           )}
         </span>
       ) : (
@@ -794,9 +794,9 @@ function Canvas({
       <section className="absolute left-[1030px] top-[742px] z-[1] hover:z-[20] box-border flex h-[178px] w-[252px] flex-col items-center justify-center gap-[8px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] p-[18px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
         <h2 className="m-0 flex items-center gap-[7px] text-[14px] font-bold text-[#55675c]">
           <Clock size={16} color="#c0271c" />
-          Avg. Yard Holding Time (Center Trucks)
+          Avg. Yard Holding Time (Centre Trucks + Gate Vehicles)
           <InfoTip
-            text={"Vehicle-weighted avg of farmers vehicles + center trucks yard wait"}
+            text={"Row average of centre Yard Waiting (Hrs) and gate Katchha Token → Gross hours"}
             align="center"
           />
         </h2>
