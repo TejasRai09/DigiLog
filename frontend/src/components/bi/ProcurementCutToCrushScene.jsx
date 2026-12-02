@@ -90,13 +90,13 @@ const TONES = {
 };
 
 const TH =
-  "box-content h-[42px] whitespace-pre-line border-b-2 border-[#2f7d4a] px-2 py-0 text-right text-[11.5px] font-bold leading-[1.25] text-[#55675c] first:text-left";
+  "box-content h-[42px] whitespace-pre-line border-b-2 border-[#2f7d4a] px-2 py-0 text-right text-[11.5px] font-bold leading-[1.25] text-[#55675c] first:text-left first:whitespace-nowrap";
 const ROW = "even:bg-[#f3f7ec]";
-const CELL = "box-content h-[26px] px-2 py-0 text-right text-[13px] first:text-left";
+const CELL = "box-content h-[26px] whitespace-nowrap px-2 py-0 text-right text-[13px] first:text-left";
 const TD = `${CELL} font-semibold text-[#1c3327]`;
 const TD_ALERT = `${CELL} font-extrabold text-[#c0271c]`;
 const TF =
-  "box-content h-[30px] border-t-2 border-[#c7851b] bg-[#fdf5e2] px-2 py-0 text-right text-[13px] font-extrabold text-[#1c3327] first:text-left";
+  "box-content h-[30px] whitespace-nowrap border-t-2 border-[#c7851b] bg-[#fdf5e2] px-2 py-0 text-right text-[13px] font-extrabold text-[#1c3327] first:text-left";
 
 const CARD = "bg-[#ffffff] border border-[#dde5cf] rounded-[14px] shadow-[0_8px_22px_rgba(18,55,42,0.09)]";
 
@@ -470,7 +470,7 @@ function Canvas({
       <Symbols id={id} />
 
       {/* Collection center boundary (drawn under the roads so they run through it) */}
-      <div className="absolute left-[24px] top-[430px] box-border h-[520px] w-[616px] rounded-[22px] border border-[#e6d6ac] bg-[#fbf4e1]" />
+      <div className="absolute left-[24px] top-[430px] box-border h-[520px] w-[700px] rounded-[22px] border border-[#e6d6ac] bg-[#fbf4e1]" />
 
       {/* Roads */}
       <svg aria-hidden="true" width="1960" height="960" viewBox="0 0 1960 960" className="absolute left-0 top-0">
@@ -627,7 +627,7 @@ function Canvas({
       </svg>
       <section
         aria-label="Center farmer vehicles"
-        className={`absolute left-[190px] top-[462px] z-[1] hover:z-[20] box-border w-[410px] px-[12px] pb-[10px] pt-[6px] ${CARD}`}
+        className={`absolute left-[160px] top-[462px] z-[1] hover:z-[20] box-border w-[540px] px-[12px] pb-[10px] pt-[6px] ${CARD}`}
       >
         <DataTable
           data={farmTable}
@@ -636,7 +636,7 @@ function Canvas({
       </section>
 
       {/* Truck holding, above the road from the center to the yard */}
-      <section className="absolute left-[190px] top-[736px] z-[1] hover:z-[20] box-border flex h-[106px] w-[410px] flex-col items-center justify-center gap-[2px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] px-[18px] py-[8px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
+      <section className="absolute left-[160px] top-[736px] z-[1] hover:z-[20] box-border flex h-[106px] w-[540px] flex-col items-center justify-center gap-[2px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] px-[18px] py-[8px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
         <h2 className="m-0 flex items-center gap-[7px] text-[14px] font-bold text-[#55675c]">
           <Clock size={16} color="#c0271c" />
           Avg. Truck Holding Time at Center
@@ -656,7 +656,7 @@ function Canvas({
 
       {/* Total trips and transit time */}
       <section
-        className={`absolute left-[672px] top-[694px] z-[1] hover:z-[20] box-border h-[148px] w-[226px] border-t-4 border-t-[#2f7d4a] px-[16px] py-[10px] ${CARD}`}
+        className={`absolute left-[720px] top-[694px] z-[1] hover:z-[20] box-border h-[148px] w-[226px] border-t-4 border-t-[#2f7d4a] px-[16px] py-[10px] ${CARD}`}
       >
         <div className="flex items-center justify-between">
           <h2 className="m-0 flex items-center gap-[7px] text-[13px] font-bold text-[#55675c]">
@@ -721,7 +721,7 @@ function Canvas({
       <h2 className="absolute left-[237px] top-[414px] m-0 flex h-[34px] w-[190px] items-center justify-center rounded-[17px] bg-[#12372a] text-[15px] font-extrabold text-[#ffffff]">
         Collection Center
       </h2>
-      <div className="absolute left-[726px] top-[892px] box-border flex h-[22px] w-[118px] items-center justify-center rounded-[11px] border border-[#d9a437] bg-[#fbe3a6] text-[12px] font-extrabold text-[#5a3b05]">
+      <div className="absolute left-[774px] top-[892px] box-border flex h-[22px] w-[118px] items-center justify-center rounded-[11px] border border-[#d9a437] bg-[#fbe3a6] text-[12px] font-extrabold text-[#5a3b05]">
         Center Vehicles
       </div>
 
