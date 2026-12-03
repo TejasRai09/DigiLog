@@ -53,6 +53,7 @@ import {
   aggregateKpisFromRows,
   averageNonBlank,
   filterSeasonCompareRowsBySeason,
+  mergeDistilleryRowsByDate,
 } from '../../utils/distilleryBiComparison';
 import DistilleryChartsGrid from '../../components/bi/DistilleryChartsGrid';
 import BiDashboardHeader from '../../components/bi/BiDashboardHeader';
@@ -613,7 +614,7 @@ export default function DistilleryAnalyticsDashboard() {
       data = [];
     }
 
-    return data;
+    return mergeDistilleryRowsByDate(data, rowDateIso);
   }, [rawData, fromDate, toDate, selectedModes]);
 
   const applyRangePreset = (preset) => {
@@ -780,7 +781,7 @@ export default function DistilleryAnalyticsDashboard() {
     if (selectedModes.length > 0) {
       slice = slice.filter((row) => selectedModes.includes(row.mode));
     }
-    return slice;
+    return mergeDistilleryRowsByDate(slice, rowDateIso);
   }, [rawData, priorPeriodRange, selectedModes]);
 
   const activeSeasonLabel = useMemo(
@@ -803,14 +804,17 @@ export default function DistilleryAnalyticsDashboard() {
         compareRangePreset,
       );
       if (!resolved.start || !resolved.end) return [];
-      return rawData.filter((row) => {
+      return mergeDistilleryRowsByDate(rawData.filter((row) => {
         const iso = rowDateIso(row);
         if (!iso || iso < resolved.start || iso > resolved.end) return false;
         if (selectedModes.length > 0 && !selectedModes.includes(row.mode)) return false;
         return true;
-      });
+      }), rowDateIso);
     }
-    return filterSeasonCompareRowsBySeason(rawData, from, to, activeSeasonLabel, rowDateIso, selectedModes);
+    return mergeDistilleryRowsByDate(
+      filterSeasonCompareRowsBySeason(rawData, from, to, activeSeasonLabel, rowDateIso, selectedModes),
+      rowDateIso,
+    );
   }, [
     rawData,
     fromDate,

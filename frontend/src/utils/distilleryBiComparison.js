@@ -113,6 +113,93 @@ export function averageNonBlank(rows, getValue, { skipZero = true } = {}) {
   return n ? sum / n : 0;
 }
 
+const VOLUME_KEYS = [
+  'bHeavyProd',
+  'cHeavyProd',
+  'syrupProd',
+  'mixedProd',
+  'totalProd',
+  'totalWash',
+  'syrupMolConsumed',
+];
+
+const RATE_KEYS = [
+  'fermEff',
+  'distEff',
+  'overallEff',
+  'fermSugar',
+  'alcohol',
+  'alBlRatioPct',
+  'trs',
+  'ufs',
+  'fs',
+  'feRaw',
+  'deRaw',
+  'oeRaw',
+];
+
+const STOCK_KEYS = [
+  'molInStore',
+  'ethInStore',
+  'totalBhMolassesQtls',
+  'totalChMolassesQtls',
+];
+
+/**
+ * One chart point per calendar date. Mode volumes add together, so B Heavy and
+ * C Heavy entered for the same day share one x-axis label.
+ */
+export function mergeDistilleryRowsByDate(rows, getIso = (row) => (
+  row?.dateIso ? String(row.dateIso).slice(0, 10) : null
+)) {
+  if (!Array.isArray(rows) || rows.length < 2) return rows || [];
+  const groups = new Map();
+  for (const row of rows) {
+    const iso = getIso(row) || row.date || '';
+    if (!groups.has(iso)) groups.set(iso, []);
+    groups.get(iso).push(row);
+  }
+
+  const merged = [];
+  for (const [, group] of groups) {
+    if (group.length === 1) {
+      merged.push(group[0]);
+      continue;
+    }
+    const latest = [...group].sort((a, b) => String(a.recordedAt || '').localeCompare(String(b.recordedAt || '')));
+    const base = { ...latest[latest.length - 1] };
+    for (const key of VOLUME_KEYS) {
+      base[key] = group.reduce((sum, row) => sum + (Number(row[key]) || 0), 0);
+    }
+    for (const key of RATE_KEYS) {
+      base[key] = averageNonBlank(group, (row) => row[key]);
+    }
+    for (const key of STOCK_KEYS) {
+      let value = null;
+      let at = '';
+      for (const row of group) {
+        if (row[key] == null || row[key] === '') continue;
+        const recordedAt = String(row.recordedAt || '');
+        if (value == null || recordedAt >= at) {
+          value = row[key];
+          at = recordedAt;
+        }
+      }
+      base[key] = value;
+    }
+    const syrup = Number(base.syrupMolConsumed) || 0;
+    const ethanol = Number(base.totalProd) || 0;
+    base.recovery = syrup > 0 ? ethanol / syrup : averageNonBlank(group, (row) => row.recovery);
+    base.recBl = base.recovery;
+    const modes = [...new Set(group.map((row) => row.mode).filter(Boolean))];
+    base.mode = modes.length === 1 ? modes[0] : modes.join(' + ');
+    merged.push(base);
+  }
+
+  merged.sort((a, b) => String(getIso(a) || '').localeCompare(String(getIso(b) || '')));
+  return merged;
+}
+
 export function aggregateKpisFromRows(rows) {
   if (!rows.length) {
     return { ethanolProd: 0, syrupMol: 0, fermEff: 0, distEff: 0, overallEff: 0, recBl: 0 };
