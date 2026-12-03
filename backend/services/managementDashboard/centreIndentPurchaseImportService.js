@@ -4,7 +4,21 @@ const { pool } = require('../../config/mysql');
 const { runCentreIndentImport } = require('./centreIndentImportService');
 const { runCentrePurchaseImport } = require('./centrePurchaseImportService');
 const { backfillSeasonLabels } = require('./centreIndentPurchaseMeta');
-const { resolveIndentAndPurchaseSheets } = require('./centreIndentPurchaseParser');
+const {
+  INDENT_FIELD_DEFS,
+  PURCHASE_FIELD_DEFS,
+  findHeaderAndColumnMap,
+  resolveIndentAndPurchaseSheets,
+} = require('./centreIndentPurchaseParser');
+
+function assertSheetColumns(wb, sheetName, fieldDefs, label) {
+  const sheet = wb.Sheets[sheetName];
+  if (!sheet) {
+    throw new Error(`Workbook has no ${label} sheet ("${sheetName}").`);
+  }
+  const matrix = xlsx.utils.sheet_to_json(sheet, { header: 1, defval: null });
+  findHeaderAndColumnMap(matrix, fieldDefs, `${label} sheet "${sheetName}"`);
+}
 
 function combineDateRange(a = {}, b = {}) {
   const mins = [a.dateMin, b.dateMin].filter(Boolean).sort();
@@ -32,12 +46,27 @@ async function runCentreIndentPurchaseImport({ filePath, onProgress, fileUploadI
   const { indentSheet, purchaseSheet } = resolveIndentAndPurchaseSheets(wb);
   log('read', `Resolved sheets: indent -> "${indentSheet}", purchase -> "${purchaseSheet}".`);
 
+  log('validate', 'Checking required columns on indent and purchase sheets…');
+  assertSheetColumns(wb, indentSheet, INDENT_FIELD_DEFS, 'indent');
+  assertSheetColumns(wb, purchaseSheet, PURCHASE_FIELD_DEFS, 'purchase');
+
+  log('clear', 'Clearing indent and purchase tables…');
+  const clearConn = await pool.getConnection();
+  try {
+    await clearConn.query('TRUNCATE TABLE centre_indent_data');
+    await clearConn.query('TRUNCATE TABLE centre_purchase_data');
+  } finally {
+    clearConn.release();
+  }
+  log('clear', 'Indent and purchase tables cleared.');
+
   const indent = await runCentreIndentImport({
     filePath,
     workbook: wb,
     sheetName: indentSheet,
     onProgress,
     fileUploadId,
+    skipExistingDates: false,
   });
 
   const purchase = await runCentrePurchaseImport({
@@ -46,6 +75,7 @@ async function runCentreIndentPurchaseImport({ filePath, onProgress, fileUploadI
     sheetName: purchaseSheet,
     onProgress,
     fileUploadId,
+    skipExistingDates: false,
   });
 
   const conn = await pool.getConnection();
@@ -59,7 +89,7 @@ async function runCentreIndentPurchaseImport({ filePath, onProgress, fileUploadI
   const imported = (indent.imported || 0) + (purchase.imported || 0);
   const skipped = (indent.skipped || 0) + (purchase.skipped || 0);
 
-  log('complete', `Indent + purchase imported ${imported} rows, skipped ${skipped}.`, {
+  log('complete', `Indent + purchase imported ${imported} rows, skipped ${skipped} rows without a date.`, {
     imported,
     skipped,
     dateMin,

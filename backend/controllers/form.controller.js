@@ -48,7 +48,8 @@ const FORM_CONFIG = {
   ph_stoppage:      { table: 'ph_stoppage',      pattern: 'B', tsCol: 'timestamp' },
 
   // App 4 – Distillery
-  distillery_ops:   { table: 'distillery_operations', pattern: 'G', tsCol: 'timestamp' },
+  // allowSameDate: several rows may share one operation date; dashboards add every row.
+  distillery_ops:   { table: 'distillery_operations', pattern: 'G', tsCol: 'timestamp', allowSameDate: true },
   // EHS – Environment Health & Safety
   ehs_near_miss:    { table: 'ehs_near_miss',    pattern: 'E', tsCol: 'timestamp' },
   ehs_accident:     { table: 'ehs_accident',     pattern: 'E', tsCol: 'timestamp' },
@@ -588,11 +589,13 @@ const submitForm = async (req, res) => {
 
   try {
     if (config.stampTime) await ensureSamplingTimeColumn(config.table);
-    const dup = await hasDuplicateOperationRow(pool, config.table, config.pattern, payload, {
-      autoTime: config.autoTime,
-    });
-    if (dup) {
-      return res.status(409).json({ message: DUPLICATE_OPERATION_MSG });
+    if (!config.allowSameDate) {
+      const dup = await hasDuplicateOperationRow(pool, config.table, config.pattern, payload, {
+        autoTime: config.autoTime,
+      });
+      if (dup) {
+        return res.status(409).json({ message: DUPLICATE_OPERATION_MSG });
+      }
     }
 
     const approval = await queueFormIfRequired({
@@ -863,13 +866,15 @@ const updateRecord = async (req, res) => {
     }
 
     if (config.stampTime) await ensureSamplingTimeColumn(config.table);
-    const dup = await hasDuplicateOperationRow(pool, config.table, config.pattern, payload, {
-      autoTime: config.autoTime,
-      tsCol: config.tsCol,
-      excludeRecordKey: recordKey,
-    });
-    if (dup) {
-      return res.status(409).json({ message: DUPLICATE_OPERATION_MSG });
+    if (!config.allowSameDate) {
+      const dup = await hasDuplicateOperationRow(pool, config.table, config.pattern, payload, {
+        autoTime: config.autoTime,
+        tsCol: config.tsCol,
+        excludeRecordKey: recordKey,
+      });
+      if (dup) {
+        return res.status(409).json({ message: DUPLICATE_OPERATION_MSG });
+      }
     }
 
     const setParts = Object.keys(payload).map((c) => `\`${c}\` = ?`);
@@ -926,13 +931,15 @@ async function insertPreparedRow(formKey, config, payload) {
     delete row.end_time;
   }
   if (config.stampTime) await ensureSamplingTimeColumn(config.table);
-  const dup = await hasDuplicateOperationRow(pool, config.table, config.pattern, row, {
-    autoTime: config.autoTime,
-  });
-  if (dup) {
-    const err = new Error(DUPLICATE_OPERATION_MSG);
-    err.status = 409;
-    throw err;
+  if (!config.allowSameDate) {
+    const dup = await hasDuplicateOperationRow(pool, config.table, config.pattern, row, {
+      autoTime: config.autoTime,
+    });
+    if (dup) {
+      const err = new Error(DUPLICATE_OPERATION_MSG);
+      err.status = 409;
+      throw err;
+    }
   }
   const columns = Object.keys(row).map((c) => `\`${c}\``).join(', ');
   const placeholders = Object.keys(row).map(() => '?').join(', ');
@@ -967,15 +974,17 @@ async function applySavedRecordUpdate(formKey, recordKey, body) {
     err.status = 400;
     throw err;
   }
-  const dup = await hasDuplicateOperationRow(pool, config.table, config.pattern, payload, {
-    autoTime: config.autoTime,
-    tsCol: config.tsCol,
-    excludeRecordKey: recordKey,
-  });
-  if (dup) {
-    const err = new Error(DUPLICATE_OPERATION_MSG);
-    err.status = 409;
-    throw err;
+  if (!config.allowSameDate) {
+    const dup = await hasDuplicateOperationRow(pool, config.table, config.pattern, payload, {
+      autoTime: config.autoTime,
+      tsCol: config.tsCol,
+      excludeRecordKey: recordKey,
+    });
+    if (dup) {
+      const err = new Error(DUPLICATE_OPERATION_MSG);
+      err.status = 409;
+      throw err;
+    }
   }
   const before = {};
   for (const key of Object.keys(payload)) before[key] = existing[key];

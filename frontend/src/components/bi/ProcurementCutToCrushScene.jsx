@@ -75,10 +75,10 @@ const KEYFRAMES = `
   @keyframes c2c-spin-back{to{transform:rotate(-360deg)}}
   @keyframes c2c-down-weigh{0%{transform:translateY(-60px);opacity:1}18%,35%{transform:translateY(118px);opacity:1}56%{transform:translateY(370px);opacity:1}56.1%,100%{transform:translateY(-60px);opacity:0}}
   @keyframes c2c-up-weigh{0%{transform:translateY(370px);opacity:1}22%,35%{transform:translateY(118px);opacity:1}51%{transform:translateY(-60px);opacity:1}51.1%,100%{transform:translateY(370px);opacity:0}}
-  @keyframes c2c-center-exit{0%{offset-distance:0%;opacity:1}26%,36%{offset-distance:661px;opacity:1}51%{offset-distance:100%;opacity:1}51.1%,100%{offset-distance:0%;opacity:0}}
+  @keyframes c2c-center-exit{0%{offset-distance:0%;opacity:1}26%,36%{offset-distance:800px;opacity:1}51%{offset-distance:100%;opacity:1}51.1%,100%{offset-distance:0%;opacity:0}}
 `;
 
-/* Center -> down the left road -> right along the bottom road, out through Gate 2 into the yard. */
+/* Center -> down the left road -> right along the bottom road, pause at Gate 2 on the center boundary, then into the yard. */
 const CENTER_EXIT_PATH = {
   offsetPath: "path('M99 680 V842 Q99 862 119 862 H976')",
   offsetRotate: "0deg",
@@ -90,13 +90,13 @@ const TONES = {
 };
 
 const TH =
-  "box-content h-[42px] whitespace-pre-line border-b-2 border-[#2f7d4a] px-2 py-0 text-right text-[11.5px] font-bold leading-[1.25] text-[#55675c] first:text-left";
+  "box-content h-[42px] whitespace-pre-line border-b-2 border-[#2f7d4a] px-2 py-0 text-right text-[11.5px] font-bold leading-[1.25] text-[#55675c] first:text-left first:whitespace-nowrap";
 const ROW = "even:bg-[#f3f7ec]";
-const CELL = "box-content h-[26px] px-2 py-0 text-right text-[13px] first:text-left";
+const CELL = "box-content h-[26px] whitespace-nowrap px-2 py-0 text-right text-[13px] first:text-left";
 const TD = `${CELL} font-semibold text-[#1c3327]`;
 const TD_ALERT = `${CELL} font-extrabold text-[#c0271c]`;
 const TF =
-  "box-content h-[30px] border-t-2 border-[#c7851b] bg-[#fdf5e2] px-2 py-0 text-right text-[13px] font-extrabold text-[#1c3327] first:text-left";
+  "box-content h-[30px] whitespace-nowrap border-t-2 border-[#c7851b] bg-[#fdf5e2] px-2 py-0 text-right text-[13px] font-extrabold text-[#1c3327] first:text-left";
 
 const CARD = "bg-[#ffffff] border border-[#dde5cf] rounded-[14px] shadow-[0_8px_22px_rgba(18,55,42,0.09)]";
 
@@ -179,7 +179,7 @@ function InfoTip({ text, title, lines, align = "right", className = "" }) {
               {lines.map((line) => (
                 <span key={line}>{line}</span>
               ))}
-            </span>
+      </span>
           )}
         </span>
       ) : (
@@ -470,7 +470,7 @@ function Canvas({
       <Symbols id={id} />
 
       {/* Collection center boundary (drawn under the roads so they run through it) */}
-      <div className="absolute left-[24px] top-[430px] box-border h-[520px] w-[616px] rounded-[22px] border border-[#e6d6ac] bg-[#fbf4e1]" />
+      <div className="absolute left-[24px] top-[430px] box-border h-[520px] w-[700px] rounded-[22px] border border-[#e6d6ac] bg-[#fbf4e1]" />
 
       {/* Roads */}
       <svg aria-hidden="true" width="1960" height="960" viewBox="0 0 1960 960" className="absolute left-0 top-0">
@@ -555,7 +555,7 @@ function Canvas({
         height="38"
         viewBox="0 0 150 64"
         style={CENTER_EXIT_PATH}
-        className="absolute left-0 top-0 animate-[c2c-center-exit_12s_linear_infinite] motion-reduce:animate-none motion-reduce:[offset-distance:661px]"
+        className="absolute left-0 top-0 animate-[c2c-center-exit_12s_linear_infinite] motion-reduce:animate-none motion-reduce:[offset-distance:800px]"
       >
         <use href={ref("lorry")} width="150" height="64" />
       </svg>
@@ -569,14 +569,14 @@ function Canvas({
       >
         <use href={ref("lorry")} width="150" height="64" />
       </svg>
-      {/* Gate 2: loaded trucks leave the center for the yard */}
+      {/* Gate 2 on Collection Center right boundary (center ends x=724; boom pivot at local x=48) */}
       <svg
         role="img"
         aria-label="Gate 2: loaded trucks leave the center for the yard"
         width="100"
         height="100"
         viewBox="0 0 100 100"
-        className="absolute left-[592px] top-[800px]"
+        className="absolute left-[676px] top-[800px]"
       >
         <rect x="44" y="50" width="8" height="8" rx="1.5" fill="#f2b84b" stroke="#24302a" strokeWidth="1.5" />
         <rect x="44" y="86" width="8" height="8" rx="1.5" fill="#f2b84b" stroke="#24302a" strokeWidth="1.5" />
@@ -627,7 +627,7 @@ function Canvas({
       </svg>
       <section
         aria-label="Center farmer vehicles"
-        className={`absolute left-[190px] top-[462px] z-[1] hover:z-[20] box-border w-[410px] px-[12px] pb-[10px] pt-[6px] ${CARD}`}
+        className={`absolute left-[160px] top-[462px] z-[1] hover:z-[20] box-border w-[540px] px-[12px] pb-[10px] pt-[6px] ${CARD}`}
       >
         <DataTable
           data={farmTable}
@@ -636,7 +636,7 @@ function Canvas({
       </section>
 
       {/* Truck holding, above the road from the center to the yard */}
-      <section className="absolute left-[190px] top-[736px] z-[1] hover:z-[20] box-border flex h-[106px] w-[410px] flex-col items-center justify-center gap-[2px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] px-[18px] py-[8px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
+      <section className="absolute left-[160px] top-[736px] z-[1] hover:z-[20] box-border flex h-[106px] w-[540px] flex-col items-center justify-center gap-[2px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] px-[18px] py-[8px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
         <h2 className="m-0 flex items-center gap-[7px] text-[14px] font-bold text-[#55675c]">
           <Clock size={16} color="#c0271c" />
           Avg. Truck Holding Time at Center
@@ -654,48 +654,48 @@ function Canvas({
         />
       </section>
 
-      {/* Total trips and transit time */}
+      {/* Total trips + transit: above the center→yard road, between center boundary and Yard */}
       <section
-        className={`absolute left-[672px] top-[694px] z-[1] hover:z-[20] box-border h-[148px] w-[226px] border-t-4 border-t-[#2f7d4a] px-[16px] py-[10px] ${CARD}`}
+        className={`absolute left-[738px] top-[688px] z-[2] hover:z-[20] box-border h-[152px] w-[176px] border-t-4 border-t-[#2f7d4a] px-[10px] py-[8px] ${CARD}`}
       >
-        <div className="flex items-center justify-between">
-          <h2 className="m-0 flex items-center gap-[7px] text-[13px] font-bold text-[#55675c]">
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2f7d4a" strokeWidth="2">
+        <div className="flex items-center justify-between gap-[4px]">
+          <h2 className="m-0 flex min-w-0 items-center gap-[5px] text-[11px] font-bold text-[#55675c]">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2f7d4a" strokeWidth="2" className="shrink-0">
               <path d="M3 6h11v10H3zM14 10h4l3 3v3h-7" />
               <circle cx="7" cy="17.5" r="1.8" />
               <circle cx="17" cy="17.5" r="1.8" />
             </svg>
-              Total Trips
+            <span>Total Trips</span>
           </h2>
           <Change
             delta={tripsDelta}
             compareLabel={compareLabel}
             priorValue={tripsPrior}
             upIsGood
-            className="rounded-[10px] px-[9px] py-[3px] text-[12px] font-extrabold"
+            className="shrink-0 rounded-[10px] px-[7px] py-[2px] text-[10px] font-extrabold"
           />
-          </div>
-        <div className="mt-[2px] flex items-baseline gap-[5px]">
-          <span className="text-[34px] font-extrabold leading-[40px] text-[#12372a] tabular-nums">
-              {totalTrips != null ? intFmt(totalTrips) : intFmt(centerTrips)}
-            </span>
-          <span className="text-[13px] font-bold text-[#55675c]">trips</span>
-          </div>
-        <div className="mt-[6px] flex items-center justify-between border-t border-t-[#dde5cf] pt-[7px]">
-          <div>
-            <div className="flex items-center gap-[4px] text-[12px] font-bold text-[#55675c]">
-              <span>Avg Transit Time</span>
-              <InfoTip text={"Challan Issue at Center to Katchha Token at Yard\n(Center trucks only)"} align="center" />
         </div>
-            <div className="flex items-baseline gap-[4px]">
-              <span className="text-[20px] font-extrabold leading-[26px] text-[#12372a] tabular-nums">{avgCenterWait}</span>
+        <div className="mt-[2px] flex items-baseline gap-[4px]">
+          <span className="text-[28px] font-extrabold leading-[32px] text-[#12372a] tabular-nums">
+            {totalTrips != null ? intFmt(totalTrips) : intFmt(centerTrips)}
+          </span>
+          <span className="text-[11px] font-bold text-[#55675c]">trips</span>
+        </div>
+        <div className="mt-[5px] flex items-start justify-between gap-[4px] border-t border-t-[#dde5cf] pt-[6px]">
+          <div className="min-w-0">
+            <div className="flex items-start gap-[3px] text-[10px] font-bold leading-[13px] text-[#55675c]">
+              <span>Average Transit Time</span>
+              <InfoTip text={"Challan Issue at Center to Katchha Token at Yard\n(Center trucks only)"} align="center" />
+            </div>
+            <div className="mt-[2px] flex items-baseline gap-[4px]">
+              <span className="text-[18px] font-extrabold leading-[22px] text-[#12372a] tabular-nums">{avgCenterWait}</span>
             </div>
           </div>
           <Change
             delta={transitDelta}
             compareLabel={compareLabel}
             priorValue={transitPrior}
-            className="rounded-[10px] px-[9px] py-[3px] text-[12px] font-extrabold"
+            className="mt-[1px] shrink-0 rounded-[10px] px-[7px] py-[2px] text-[10px] font-extrabold"
           />
         </div>
       </section>
@@ -721,7 +721,7 @@ function Canvas({
       <h2 className="absolute left-[237px] top-[414px] m-0 flex h-[34px] w-[190px] items-center justify-center rounded-[17px] bg-[#12372a] text-[15px] font-extrabold text-[#ffffff]">
         Collection Center
       </h2>
-      <div className="absolute left-[726px] top-[892px] box-border flex h-[22px] w-[118px] items-center justify-center rounded-[11px] border border-[#d9a437] bg-[#fbe3a6] text-[12px] font-extrabold text-[#5a3b05]">
+      <div className="absolute left-[771px] top-[900px] box-border flex h-[22px] w-[118px] items-center justify-center rounded-[11px] border border-[#d9a437] bg-[#fbe3a6] text-[12px] font-extrabold text-[#5a3b05]">
         Center Vehicles
       </div>
 
@@ -772,9 +772,10 @@ function Canvas({
         role="img"
         aria-label="Tractors and trucks parked in the yard"
         width="436"
-        height="232"
+        height="210"
         viewBox="0 0 436 232"
         className="absolute left-[938px] top-[504px]"
+        preserveAspectRatio="xMidYMid meet"
       >
         <rect x="0" y="0" width="436" height="232" rx="14" fill="#d9cba6" />
         <g stroke="#fffaf0" strokeWidth="2.5" fill="none">
@@ -791,17 +792,21 @@ function Canvas({
         <use href={ref("lorry-top")} x="297" y="132" width="44" height="96" />
         <use href={ref("tractor-top")} x="367" y="132" width="44" height="96" />
       </svg>
-      <section className="absolute left-[1030px] top-[742px] z-[1] hover:z-[20] box-border flex h-[178px] w-[252px] flex-col items-center justify-center gap-[8px] rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] p-[18px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
-        <h2 className="m-0 flex items-center gap-[7px] text-[14px] font-bold text-[#55675c]">
-          <Clock size={16} color="#c0271c" />
-          Avg. Yard Holding Time (Center Trucks)
+      <section className="absolute left-[996px] top-[726px] z-[1] hover:z-[20] box-border flex h-[196px] w-[320px] flex-col items-center justify-center gap-[6px] overflow-hidden rounded-[16px] border border-t-4 border-[#e6dcc0] border-t-[#c0271c] bg-[#ffffff] px-[14px] py-[12px] shadow-[0_10px_26px_rgba(18,55,42,0.12)]">
+        <h2 className="m-0 flex w-full items-start justify-center gap-[6px] text-center text-[12px] font-bold leading-[15px] text-[#55675c]">
+          <Clock size={14} color="#c0271c" className="mt-[1px] shrink-0" />
+          <span className="min-w-0">
+            Avg. Yard Holding Time
+            <br />
+            (Centre Trucks + Gate Vehicles)
+          </span>
           <InfoTip
-            text={"Vehicle-weighted avg of farmers vehicles + center trucks yard wait"}
+            text={"Row average of centre Yard Waiting (Hrs) and gate Katchha Token → Gross hours"}
             align="center"
           />
         </h2>
         <div className="flex items-baseline gap-[6px]">
-          <span className="text-[54px] font-extrabold leading-[62px] text-[#12372a] tabular-nums">{avgYardWait}</span>
+          <span className="text-[48px] font-extrabold leading-[54px] text-[#12372a] tabular-nums">{avgYardWait}</span>
         </div>
         <Change
           delta={yardWaitDelta}
