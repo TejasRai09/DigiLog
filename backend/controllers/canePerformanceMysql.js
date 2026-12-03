@@ -172,8 +172,17 @@ async function runPack(name, ctx) {
         mysqlPool.execute(
           `SELECT
             COUNT(DISTINCT challan_no) as totalChallan,
-            IFNULL(SUM(CASE WHEN yard_waiting_time >= 0 THEN yard_waiting_time END), 0) as centerWaitSum,
-            COUNT(CASE WHEN yard_waiting_time >= 0 THEN 1 END) as centerWaitRows,
+            COUNT(DISTINCT CASE WHEN truck_yard_kaccha_token IS NOT NULL THEN challan_no END) as centerYardTrucks,
+            IFNULL((
+              SELECT SUM(challan_wait) FROM (
+                SELECT AVG(CASE WHEN yard_waiting_time >= 0 THEN yard_waiting_time END) AS challan_wait
+                FROM cnt_performance
+                WHERE ${c.sql}
+                  AND truck_yard_kaccha_token IS NOT NULL
+                  AND challan_no IS NOT NULL
+                GROUP BY challan_no
+              ) yard_challans
+            ), 0) as truckChallanWaitSum,
             IFNULL(AVG(unloading_time), 0) as dongaWait,
             IFNULL(AVG(truck_transit_time), 0) as truckTransit,
             IFNULL(AVG(mx.max_minutes / 60.0), 0) as truckHolding,
@@ -208,7 +217,7 @@ async function runPack(name, ctx) {
           ) mx ON mx.hold_challan_no = cnt_performance.challan_no
               AND mx.hold_issue_time <=> cnt_performance.challan_issue_time
           WHERE ${c.sql}`,
-          c.params
+          [...c.params, ...c.params]
         ),
         mysqlPool.execute(
           `SELECT
@@ -253,9 +262,14 @@ async function runPack(name, ctx) {
       ]);
       const r = centerRes[0][0] || {};
       const gate = gateRes[0][0] || {};
-      const waitRows = Number(r.centerWaitRows || 0) + Number(gate.gateWaitRows || 0);
+      // Weighted average. Farmers: one row each. Trucks: one weight per unique CHALLAN
+      // that has a Katchha Token at the Yard. Each challan's wait is the average of its
+      // non-negative Yard Waiting hours (Katchha Token at Yard → gross at the mill gate).
+      const farmerCount = Number(gate.gateWaitRows || 0);
+      const truckCount = Number(r.centerYardTrucks || 0);
+      const waitRows = farmerCount + truckCount;
       const yardWaiting = waitRows
-        ? (Number(r.centerWaitSum || 0) + Number(gate.gateWaitSum || 0)) / waitRows
+        ? (Number(gate.gateWaitSum || 0) + Number(r.truckChallanWaitSum || 0)) / waitRows
         : 0;
       const centerHoldQty = Number(r.caneHoldQty || 0);
       const gateHoldQty = Number(gate.gateCaneHoldQty || 0);
@@ -272,6 +286,7 @@ async function runPack(name, ctx) {
       return {
         kpis: {
           totalChallan: r.totalChallan || 0,
+          centerYardTrucks: Number(r.centerYardTrucks || 0),
           yardWaiting,
           waCane: Number(r.dongaWait || 0),
           truckTransit: Number(r.truckTransit || 0),

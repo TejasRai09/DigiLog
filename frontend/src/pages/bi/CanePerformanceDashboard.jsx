@@ -1693,7 +1693,7 @@ function overrunMap(list) {
 }
 
 const NUM_KEYS = new Set([
-  "purchy","caneQty","qty","totalChallan","yardWaiting","waCane","truckTransit","truckHolding","caneHolding","caneHoldingCenter","caneHoldingGate",
+  "purchy","caneQty","qty","totalChallan","centerYardTrucks","yardWaiting","waCane","truckTransit","truckHolding","caneHolding","caneHoldingCenter","caneHoldingGate",
   "totalCanePurchased","noOfPurchy","avgPurchySize","avgOverrun","isCenter","trips","cane","avgCenterWait","farmerVehicleHold",
   "avgTravelToYard","avgYardWait","minYardWait","maxYardWait","avgDongaWait","devGateYard","devCenterYard",
   "devMill","vehicles","avgYardHrs","devOver8H","avgDongaHrs","devOver05H","holdingHrs","transitHrs",
@@ -2404,7 +2404,9 @@ export default function CanePerformanceDashboard(){
       gateDongaHrs: n(liveData?.gateDongaHrs),
       avgYardWait: n(liveData?.kpis?.yardWaiting) || wAvg(gateYard, 'avgYardWait'),
       avgCenterYardWait: wAvg(center, 'avgYardWait'),
-      centerYardVehicles: sumTrips(center),
+      centerYardVehicles: liveData?.kpis?.centerYardTrucks != null
+        ? n(liveData.kpis.centerYardTrucks)
+        : sumTrips(center),
       avgDongaWait: n(liveData?.kpis?.waCane) || wAvg(gateMill, 'avgDongaWait'),
       truckHolding: n(liveData?.kpis?.truckHolding),
       avgCenterWaitKpi: n(liveData?.kpis?.avgCenterWait) || wAvg(center, 'avgCenterWait'),
