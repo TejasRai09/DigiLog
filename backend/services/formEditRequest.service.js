@@ -166,15 +166,17 @@ async function createEditRequest({ user, formKey, recordKey, body, comment }) {
     err.status = 400;
     throw err;
   }
-  const dup = await api.hasDuplicateOperationRow(pool, config.table, config.pattern, payload, {
-    autoTime: config.autoTime,
-    tsCol: config.tsCol,
-    excludeRecordKey: recordKey,
-  });
-  if (dup) {
-    const err = new Error(api.DUPLICATE_OPERATION_MSG);
-    err.status = 409;
-    throw err;
+  if (!config.allowSameDate) {
+    const dup = await api.hasDuplicateOperationRow(pool, config.table, config.pattern, payload, {
+      autoTime: config.autoTime,
+      tsCol: config.tsCol,
+      excludeRecordKey: recordKey,
+    });
+    if (dup) {
+      const err = new Error(api.DUPLICATE_OPERATION_MSG);
+      err.status = 409;
+      throw err;
+    }
   }
 
   const [[open]] = await pool.query(

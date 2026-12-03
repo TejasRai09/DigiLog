@@ -70,26 +70,6 @@ function dateKey(d) {
   return String(d).slice(0, 10);
 }
 
-function tsNum(row) {
-  if (!row.timestamp) return 0;
-  const t = row.timestamp instanceof Date ? row.timestamp : new Date(row.timestamp);
-  return t.getTime();
-}
-
-/** One row per calendar Date (latest `timestamp` wins). */
-function dedupeLatestPerDate(rows) {
-  const byDate = new Map();
-  for (const r of rows) {
-    const k = dateKey(r.Date);
-    if (!k) continue;
-    const prev = byDate.get(k);
-    if (!prev || tsNum(r) >= tsNum(prev)) byDate.set(k, r);
-  }
-  return Array.from(byDate.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([, v]) => v);
-}
-
 function num(v) {
   if (v == null || v === '') return 0;
   const n = Number(v);
@@ -262,8 +242,7 @@ async function getDistilleryOperationsBi(req, res) {
       bound.params,
     );
 
-    const deduped = dedupeLatestPerDate(rows);
-    const records = deduped.map(mapRowToBiPoint);
+    const records = rows.map(mapRowToBiPoint);
 
     return res.json({
       source: 'distillery_operations',

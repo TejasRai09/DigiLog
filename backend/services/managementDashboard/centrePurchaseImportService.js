@@ -20,7 +20,8 @@ async function loadExistingDates(conn) {
 }
 
 /**
- * Import centre purchase Excel with append-by-date dedup (skip rows whose purchase_date already exists).
+ * Import centre purchase Excel. By default skips rows whose purchase_date already exists.
+ * Pass skipExistingDates: false to insert every row that has a date.
  * Dynamically resolves columns by name/alias regardless of shuffled column order.
  */
 async function runCentrePurchaseImport({
@@ -30,6 +31,7 @@ async function runCentrePurchaseImport({
   sheetName,
   onProgress,
   fileUploadId = null,
+  skipExistingDates = true,
 }) {
   if (!workbook && (!filePath || !fs.existsSync(filePath))) {
     throw new Error(`File not found: ${filePath}`);
@@ -65,10 +67,12 @@ async function runCentrePurchaseImport({
   const fileDates = [];
 
   try {
-    const existingDates = await loadExistingDates(conn);
+    const existingDates = skipExistingDates ? await loadExistingDates(conn) : new Set();
     const seasonMappings = await loadSeasonMappings(conn);
     const gateCodes = await loadGateCodeSet(conn);
-    log('dedup', `Found ${existingDates.size} existing purchase dates in DB.`);
+    if (skipExistingDates) {
+      log('dedup', `Found ${existingDates.size} existing purchase dates in DB.`);
+    }
 
     let batch = [];
     for (let i = headerRowIndex + 1; i < matrix.length; i += 1) {
@@ -83,7 +87,7 @@ async function runCentrePurchaseImport({
         continue;
       }
       fileDates.push(mapped.purchase_date);
-      if (existingDates.has(mapped.purchase_date)) {
+      if (skipExistingDates && existingDates.has(mapped.purchase_date)) {
         skipped += 1;
         continue;
       }

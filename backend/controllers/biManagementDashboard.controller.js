@@ -312,7 +312,7 @@ async function getManagementDashboard(req, res) {
     const rsRows = dedupeLatestPerDate(rsRaw);
     const powerRows = dedupeLatestPerDate(powerRaw).map(mapPowerRow);
     const steamRows = dedupeLatestPerDate(steamRaw).map(mapSteamRow);
-    const distilleryRows = dedupeLatestPerDate(distilleryRaw);
+    const distilleryRows = distilleryRaw || [];
     const dmrRows = dmrRaw || [];
     const dmrKpis = dmrRows.length ? computeDmrKpis(dmrRows) : null;
     // Power BI "Days" card = Count of DMR_SS24[Date] (COUNTROWS of DMR in slicer).

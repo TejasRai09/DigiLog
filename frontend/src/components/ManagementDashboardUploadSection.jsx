@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MdChevronRight, MdExpandMore, MdInsights, MdUpload } from 'react-icons/md';
+import { MdChevronRight, MdExpandMore, MdInsights, MdRefresh, MdUpload } from 'react-icons/md';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
 import Spinner from './Spinner';
@@ -22,8 +22,25 @@ const SLOTS = [
   },
 ];
 
-function UploadCard({ meta, uploading, onUpload }) {
+function formatBytes(n) {
+  if (!n || n < 1024) return `${n || 0} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatIngestedAt(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  });
+}
+
+function UploadCard({ meta, file, uploading, onUpload, showCurrentFile }) {
   const inputRef = useRef(null);
+  const hasFile = Boolean(file);
 
   return (
     <div className="rounded-xl border border-indigo-200 bg-white p-4 shadow-sm">
@@ -31,6 +48,22 @@ function UploadCard({ meta, uploading, onUpload }) {
         <h3 className="text-sm font-bold text-gray-900">{meta.label}</h3>
         <p className="mt-0.5 text-xs text-gray-500">{meta.hint}</p>
       </div>
+
+      {showCurrentFile && (hasFile ? (
+        <div className="mb-4 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2.5 text-xs">
+          <p className="truncate font-semibold text-gray-900" title={file.originalFilename}>
+            {file.originalFilename}
+          </p>
+          <p className="mt-1 text-gray-500">
+            {formatBytes(file.fileSizeBytes)} · {formatIngestedAt(file.createdAt)}
+          </p>
+          <p className="mt-0.5 text-gray-400">
+            Uploaded by {file.uploadedByName || 'User'}
+          </p>
+        </div>
+      ) : (
+        <p className="mb-4 text-xs italic text-gray-400">No file uploaded yet.</p>
+      ))}
 
       <input
         ref={inputRef}
@@ -50,8 +83,8 @@ function UploadCard({ meta, uploading, onUpload }) {
         onClick={() => inputRef.current?.click()}
         className="btn-primary w-full justify-center text-sm"
       >
-        {uploading ? <Spinner size="sm" /> : <MdUpload className="h-4 w-4" />}
-        {uploading ? 'Uploading…' : 'Upload & import'}
+        {uploading ? <Spinner size="sm" /> : (showCurrentFile && hasFile) ? <MdRefresh className="h-4 w-4" /> : <MdUpload className="h-4 w-4" />}
+        {uploading ? 'Uploading…' : (showCurrentFile && hasFile) ? 'Replace & re-import' : 'Upload & import'}
       </button>
     </div>
   );
@@ -112,8 +145,7 @@ export default function ManagementDashboardUploadSection({ onImportStarted, refr
     try {
       const { data } = await api.post(`/data-upload/management-dashboard/${slot}`, form);
       toast.success(data.message || 'Upload started.');
-      // Don't refresh the history tables here — the import runs in the background.
-      // The parent bumps refreshToken when the import finishes, which refreshes them.
+      await fetchHistories();
       if (data.importJob?.jobId) {
         onImportStarted({
           jobId: data.importJob.jobId,
@@ -150,7 +182,7 @@ export default function ManagementDashboardUploadSection({ onImportStarted, refr
                 <h2 className="text-sm font-bold text-gray-900">Management Dashboard data</h2>
               </div>
               <p className="mt-1 max-w-2xl text-xs text-gray-600">
-                Upload one indent+purchase workbook (1st sheet indent, 2nd sheet purchase) or a DMR workbook. Column names must match the template exactly; mismatches are shown in the import dialog. Each upload appends new dates; existing dates are skipped.
+                Upload one indent and purchase workbook or a DMR workbook. Column names must match the template exactly; mismatches are shown in the import dialog. Re-uploading indent and purchase replaces the previous file. Each DMR upload appends new dates and skips dates that already exist.
               </p>
             </div>
           </button>
@@ -170,6 +202,8 @@ export default function ManagementDashboardUploadSection({ onImportStarted, refr
               <UploadCard
                 key={meta.slot}
                 meta={meta}
+                file={meta.slot === 'indent-purchase' ? histories.centre_indent_purchase?.[0] : null}
+                showCurrentFile={meta.slot === 'indent-purchase'}
                 uploading={uploadingSlot === meta.slot}
                 onUpload={handleUpload}
               />

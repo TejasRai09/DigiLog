@@ -72,6 +72,8 @@ export default function ManagementDashboardImportProgressModal({
   }, [job?.logs?.length]);
 
   const totals = job?.totals;
+  const finished = job?.status === 'completed' || job?.status === 'failed';
+  const replacing = importType === 'indent-purchase';
 
   return (
     <ModalPortal>
@@ -79,10 +81,19 @@ export default function ManagementDashboardImportProgressModal({
       <div className="card flex max-h-[85vh] w-full max-w-lg flex-col shadow-xl">
         <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
           <div>
-            <h2 className="text-base font-semibold text-gray-900">Management Dashboard import</h2>
+            <h2 className="text-base font-semibold text-gray-900">
+              {replacing ? 'Indent and purchase import' : 'Management Dashboard import'}
+            </h2>
             <p className="mt-0.5 truncate text-xs text-gray-500">{filename}</p>
           </div>
-          <button type="button" onClick={onClose} className="rounded p-1 text-gray-400 hover:bg-gray-100" aria-label="Close">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={!finished}
+            className="rounded p-1 text-gray-400 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+            aria-label="Close"
+            title={finished ? 'Close' : 'Wait for import to finish'}
+          >
             <MdClose className="h-5 w-5" />
           </button>
         </div>
@@ -109,16 +120,21 @@ export default function ManagementDashboardImportProgressModal({
             </div>
           )}
 
-          {totals && (
+          {totals && replacing && (
+            <div className="mb-4 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700">
+              <p>Indent rows imported: <strong>{totals.indent?.imported ?? 0}</strong></p>
+              <p>Purchase rows imported: <strong>{totals.purchase?.imported ?? 0}</strong></p>
+              <p>Skipped (rows without a date): <strong>{totals.skipped ?? 0}</strong></p>
+              {totals.dateMin && totals.dateMax && (
+                <p>Date range in file: <strong>{totals.dateMin} → {totals.dateMax}</strong></p>
+              )}
+            </div>
+          )}
+
+          {totals && !replacing && (
             <div className="mb-4 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700">
               <p>Imported: <strong>{totals.imported ?? 0}</strong></p>
               <p>Skipped (existing dates): <strong>{totals.skipped ?? 0}</strong></p>
-              {totals.indent && (
-                <p>Indent sheet: +{totals.indent.imported ?? 0} / skip {totals.indent.skipped ?? 0}</p>
-              )}
-              {totals.purchase && (
-                <p>Purchase sheet: +{totals.purchase.imported ?? 0} / skip {totals.purchase.skipped ?? 0}</p>
-              )}
               {totals.dateMin && totals.dateMax && (
                 <p>Date range in file: <strong>{totals.dateMin} → {totals.dateMax}</strong></p>
               )}
@@ -137,8 +153,13 @@ export default function ManagementDashboardImportProgressModal({
         </div>
 
         <div className="border-t border-gray-100 px-5 py-3 text-right">
-          <button type="button" onClick={onClose} className="btn-secondary text-sm">
-            Close
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={!finished}
+            className="btn-primary text-sm disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {finished ? 'Done' : 'Importing…'}
           </button>
         </div>
       </div>
