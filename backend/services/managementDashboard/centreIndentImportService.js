@@ -20,7 +20,8 @@ async function loadExistingDates(conn, dateCol) {
 }
 
 /**
- * Import centre indent Excel with append-by-date dedup (skip rows whose indent_date already exists).
+ * Import centre indent Excel. By default skips rows whose indent_date already exists.
+ * Pass skipExistingDates: false to insert every row that has a date.
  * Dynamically resolves columns by name/alias regardless of shuffled column order.
  */
 async function runCentreIndentImport({
@@ -30,6 +31,7 @@ async function runCentreIndentImport({
   sheetName,
   onProgress,
   fileUploadId = null,
+  skipExistingDates = true,
 }) {
   if (!workbook && (!filePath || !fs.existsSync(filePath))) {
     throw new Error(`File not found: ${filePath}`);
@@ -65,10 +67,14 @@ async function runCentreIndentImport({
   const fileDates = [];
 
   try {
-    const existingDates = await loadExistingDates(conn, 'indent_date');
+    const existingDates = skipExistingDates
+      ? await loadExistingDates(conn, 'indent_date')
+      : new Set();
     const seasonMappings = await loadSeasonMappings(conn);
     const gateCodes = await loadGateCodeSet(conn);
-    log('dedup', `Found ${existingDates.size} existing indent dates in DB.`);
+    if (skipExistingDates) {
+      log('dedup', `Found ${existingDates.size} existing indent dates in DB.`);
+    }
 
     let batch = [];
     for (let i = headerRowIndex + 1; i < matrix.length; i += 1) {
@@ -83,7 +89,7 @@ async function runCentreIndentImport({
         continue;
       }
       fileDates.push(mapped.indent_date);
-      if (existingDates.has(mapped.indent_date)) {
+      if (skipExistingDates && existingDates.has(mapped.indent_date)) {
         skipped += 1;
         continue;
       }

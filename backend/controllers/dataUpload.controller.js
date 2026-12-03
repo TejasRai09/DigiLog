@@ -789,7 +789,9 @@ async function uploadManagementDashboardSlot(req, res) {
     res.status(201).json({
       file: mappedFile,
       importJob: mdImport,
-      message: `Uploaded ${meta.label} and started import (append-by-date, skip existing dates).`,
+      message: meta.slot === 'indent-purchase'
+        ? `Uploaded ${meta.label} and started import. The new file replaces the previous indent and purchase rows.`
+        : `Uploaded ${meta.label} and started import (append-by-date, skip existing dates).`,
     });
   } catch (err) {
     unlinkStoredFile(storedFilename);
