@@ -24,6 +24,10 @@ coverage/
 # Runtime uploads (avatars — served at /uploads)
 uploads/
 
+# Generated SPE Slide 3 exports (regenerate with npm run spe:slide3)
+exports/*.pptx
+exports/*.xlsx
+
 # Editor
 .idea/
 *.swp
