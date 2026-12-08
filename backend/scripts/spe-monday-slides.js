@@ -1,6 +1,6 @@
 /**
  * Fill Monday Review template slides 1–95 (Zuari design preserved).
- * DigiLog MySQL; prefer 28 Nov–04 Dec 2026, else previous season / latest week.
+ * DigiLog MySQL; fixed week 28 Nov–04 Dec 2026 (no season fallback).
  * Missing DigiLog values → empty (wipe template numbers; never invent).
  * Optional: backend/manual/manual_overrides.json (human) merged after DigiLog.
  *
@@ -13,10 +13,13 @@ const { spawnSync } = require('child_process');
 const mysql = require('mysql2/promise');
 
 const {
-  resolveSpeSeasonWindows,
+  buildPreferredWindows,
   computeSpeWindowMetrics,
   buildSpeGrid,
 } = require('../utils/speSlide3Measures');
+
+/** Fixed review week — do not fall back to other seasons. */
+const FIXED_WEEK_END = '2026-12-04';
 const {
   computeLossWindow,
   buildLossDailySeries,
@@ -348,39 +351,69 @@ async function writeManualChecklist(xlsxPath, rows, meta) {
   const [[meta]] = await conn.query('SELECT DATABASE() AS db, @@hostname AS host');
   console.log('DB', meta.db, 'host', meta.host, 'uri', maskUri(env.DATABASE_URL));
 
-  async function hasCrush(from, to) {
-    const [[dmr]] = await conn.query(
-      `SELECT COUNT(*) AS c,
-        COALESCE(SUM(COALESCE(\`CANE CRUSHED [DS]\`,0)+COALESCE(\`CANE CRUSHED [REF]\`,0)),0) AS crush
-       FROM dmr_daily WHERE \`Date\` BETWEEN ? AND ?`,
-      [from, to]
-    );
-    return Number(dmr.c) > 0 && Number(dmr.crush) > 0;
+  const windows = buildPreferredWindows(FIXED_WEEK_END);
+  const seasonUsed = 'SS26-27 (fixed PPT week)';
+  const fallback = 'none';
+
+  // Hard-assert fixed review windows (reject any drift / fallback)
+  const expected = {
+    cw: { from: '2026-11-28', to: '2026-12-04' },
+    lw: { from: '2026-11-21', to: '2026-11-27' },
+    td: { from: '2026-11-01', to: '2026-12-04' },
+  };
+  for (const key of ['cw', 'lw', 'td']) {
+    if (windows[key].from !== expected[key].from || windows[key].to !== expected[key].to) {
+      console.error('Window mismatch', key, windows[key], 'expected', expected[key]);
+      process.exit(1);
+    }
   }
-  async function latestCrushDate() {
-    const [[r]] = await conn.query(
-      `SELECT MAX(\`Date\`) AS d FROM dmr_daily
-       WHERE COALESCE(\`CANE CRUSHED [DS]\`,0)+COALESCE(\`CANE CRUSHED [REF]\`,0) > 0`
-    );
-    return r?.d ? String(r.d).slice(0, 10) : null;
+  console.log('Season used:', seasonUsed, '(no fallback)');
+  console.log('CW', windows.cw, 'LW', windows.lw, 'TD', windows.td);
+
+  function addDaysIsoLocal(iso, days) {
+    const d = new Date(`${iso}T00:00:00`);
+    d.setDate(d.getDate() + days);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
   }
 
-  const resolved = await resolveSpeSeasonWindows({
-    preferredWeekEnd: '2026-12-04',
-    hasCrush,
-    latestCrushDate,
-  });
-  const { windows, seasonUsed, fallback } = resolved;
-  console.log('Season used:', seasonUsed);
-  console.log('CW', windows.cw, 'LW', windows.lw, 'TD', windows.td);
+  // Slide 2 month windows inside the fixed season (bounded by CW end)
+  const cmWin = {
+    from: `${windows.cw.to.slice(0, 7)}-01`,
+    to: windows.cw.to,
+  }; // Dec 2026-12-01 → 2026-12-04
+  const lmTo = addDaysIsoLocal(cmWin.from, -1);
+  const lmWin = {
+    from: `${lmTo.slice(0, 7)}-01`,
+    to: lmTo,
+  }; // Nov 2026-11-01 → 2026-11-30
 
   async function metricsFor(win) {
     const dmrRows = await fetchDmr(conn, win.from, win.to);
     const powerRows = await fetchRange(conn, 'ph_power', win.from, win.to);
     const steamRows = await fetchRange(conn, 'ph_steam', win.from, win.to);
     const distilleryRows = await fetchRange(conn, 'distillery_operations', win.from, win.to);
+    // Guard: every fetched row Date must lie inside [from, to]
+    for (const [label, rows] of [
+      ['dmr', dmrRows],
+      ['ph_power', powerRows],
+      ['ph_steam', steamRows],
+      ['distillery', distilleryRows],
+    ]) {
+      for (const r of rows) {
+        const d = String(r.Date || '').slice(0, 10);
+        if (d && (d < win.from || d > win.to)) {
+          console.error(`Date leak in ${label}: ${d} outside ${win.from}→${win.to}`);
+          process.exit(1);
+        }
+      }
+    }
     return {
       dmrRows,
+      powerRows,
+      distilleryRows,
       spe: computeSpeWindowMetrics({
         dmrRows,
         powerRows,
@@ -398,6 +431,21 @@ async function writeManualChecklist(xlsxPath, rows, meta) {
   const cwM = await metricsFor(windows.cw);
   const lwM = await metricsFor(windows.lw);
   const tdM = await metricsFor(windows.td);
+  const cmM = await metricsFor(cmWin);
+  const lmM = await metricsFor(lmWin);
+
+  console.log('Date-range coverage (row counts):');
+  for (const [name, win, m] of [
+    ['CW', windows.cw, cwM],
+    ['LW', windows.lw, lwM],
+    ['TD', windows.td, tdM],
+    ['CM', cmWin, cmM],
+    ['LM', lmWin, lmM],
+  ]) {
+    console.log(
+      `  ${name} ${win.from}→${win.to} | dmr=${m.dmrRows.length} power=${m.powerRows.length} dist=${m.distilleryRows.length}`
+    );
+  }
   const grid = buildSpeGrid({ cw: cwM.spe, lw: lwM.spe, td: tdM.spe }).map((r) => ({
     ...r,
     cw: display(r.cw),
@@ -410,16 +458,44 @@ async function writeManualChecklist(xlsxPath, rows, meta) {
     label: formatTrendLabel(d.date),
   }));
 
-  // Slide 2 — DigiLog has no budget master; budgets stay null → blank in PPT
+  // Slide 2 — CM/LM/YTD all from fixed-season windows (budgets stay null → blank)
   const slide2 = {
     production: {
-      sugar: { cmBudget: null, cmActual: display(tdM.spe.sugarLq), lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: display(tdM.spe.sugarLq) },
-      power: { cmBudget: null, cmActual: display(tdM.spe.powerGenLu), lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: display(tdM.spe.powerGenLu) },
-      ethanol: { cmBudget: null, cmActual: display(tdM.spe.ethanolLl), lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: display(tdM.spe.ethanolLl) },
+      sugar: {
+        cmBudget: null,
+        cmActual: display(cmM.spe.sugarLq),
+        lmBudget: null,
+        lmActual: display(lmM.spe.sugarLq),
+        ytdBudget: null,
+        ytdActual: display(tdM.spe.sugarLq),
+      },
+      power: {
+        cmBudget: null,
+        cmActual: display(cmM.spe.powerGenLu),
+        lmBudget: null,
+        lmActual: display(lmM.spe.powerGenLu),
+        ytdBudget: null,
+        ytdActual: display(tdM.spe.powerGenLu),
+      },
+      ethanol: {
+        cmBudget: null,
+        cmActual: display(cmM.spe.ethanolLl),
+        lmBudget: null,
+        lmActual: display(lmM.spe.ethanolLl),
+        ytdBudget: null,
+        ytdActual: display(tdM.spe.ethanolLl),
+      },
     },
     sales: {
       sugar: { cmBudget: null, cmActual: null, lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: null },
-      power: { cmBudget: null, cmActual: display(tdM.spe.powerExportLu), lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: display(tdM.spe.powerExportLu) },
+      power: {
+        cmBudget: null,
+        cmActual: display(cmM.spe.powerExportLu),
+        lmBudget: null,
+        lmActual: display(lmM.spe.powerExportLu),
+        ytdBudget: null,
+        ytdActual: display(tdM.spe.powerExportLu),
+      },
       ethanol: { cmBudget: null, cmActual: null, lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: null },
     },
   };
@@ -559,12 +635,21 @@ async function writeManualChecklist(xlsxPath, rows, meta) {
 
   // Shared DigiLog blocks for later bands (slides clear template numbers; fillers use these when wired)
   payload.shared = {
-    spe: { cw: cwM.spe, lw: lwM.spe, td: tdM.spe },
+    spe: { cw: cwM.spe, lw: lwM.spe, td: tdM.spe, cm: cmM.spe, lm: lmM.spe },
     pol: { cw: cwM.pol, lw: lwM.pol, td: tdM.pol },
     loss: { cw: cwM.loss, lw: lwM.loss, td: tdM.loss },
     cane: { cw: caneCw, lw: caneLw, td: caneTd },
     dailyLoss: daily,
     grid,
+    monthWindows: { cm: cmWin, lm: lmWin },
+  };
+
+  // LY compare only (slide 10 subtitle) — explicitly prior-year same calendar day
+  payload.datePolicy = {
+    fixedWeekEnd: FIXED_WEEK_END,
+    windows,
+    monthWindows: { cm: cmWin, lm: lmWin },
+    allowedOutsideWindows: ['slide10.polInCaneDay.sub → dmr_daily on cw.to − 1 year (last-season compare)'],
   };
 
   // Placeholder slide keys 11–95 so checklist / overrides have stable paths
