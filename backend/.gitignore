@@ -29,6 +29,9 @@ exports/*.pptx
 exports/*.xlsx
 exports/*.json
 
+# Weekly human overrides for Monday Review (keep example committed)
+manual/manual_overrides.json
+
 # Editor
 .idea/
 *.swp
