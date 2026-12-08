@@ -1,0 +1,556 @@
+/**
+ * Fill Monday Review template slides 1–10 (Zuari design preserved).
+ * DigiLog MySQL; prefer 28 Nov–04 Dec 2026, else previous season / latest week.
+ * Missing values → N/A in tables (charts use 0 where refreshed).
+ *
+ * Run: npm run spe:monday-slides
+ * Out: backend/exports/Monday_Review_Slides_1_10.pptx
+ */
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const mysql = require('mysql2/promise');
+
+const {
+  resolveSpeSeasonWindows,
+  computeSpeWindowMetrics,
+  buildSpeGrid,
+} = require('../utils/speSlide3Measures');
+const {
+  computeLossWindow,
+  buildLossDailySeries,
+  formatTrendLabel,
+} = require('../utils/speSlide4Measures');
+const { computeDmrKpis, n, wavg, avg } = require('../utils/dmrDailyMeasures');
+
+const GATE =
+  "sup_mod IN ('18 QCART','36 QTROLLY','45 QTROLLY','63 QTROLLY','99 QTROLLY','99 QTRUCK') AND v_code IS NOT NULL";
+const CENTER = "center IS NOT NULL AND center != ''";
+const GATE_HRS = 'TIMESTAMPDIFF(MINUTE, kacha_token_datetime, gross_datetime) / 60.0';
+
+function loadEnv(file) {
+  const out = {};
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (m) out[m[1]] = m[2].trim().replace(/^["']|["']$/g, '');
+  }
+  return out;
+}
+
+function maskUri(uri) {
+  return String(uri || '').replace(/\/\/([^:@/]+):([^@/]+)@/, '//$1:***@');
+}
+
+function display(v) {
+  if (v == null || v === '') return null;
+  return v;
+}
+
+function fmtWeekLabel(fromIso, toIso) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const [fy, fm, fd] = fromIso.split('-').map(Number);
+  const [ty, tm, td] = toIso.split('-').map(Number);
+  return `${fd} ${months[fm - 1]} to ${String(td).padStart(2, '0')} ${months[tm - 1]} ${ty}`;
+}
+
+function fmtScorecardPeriod(fromIso, toIso) {
+  const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const [, fm, fd] = fromIso.split('-').map(Number);
+  const [, tm, td] = toIso.split('-').map(Number);
+  return `PERFORMANCE SCORECARD · ${String(fd).padStart(2, '0')} ${months[fm - 1]}–${String(td).padStart(2, '0')} ${months[tm - 1]}`;
+}
+
+function round2(v) {
+  if (v == null || !Number.isFinite(Number(v))) return null;
+  return Number(Number(v).toFixed(2));
+}
+
+function daysInclusive(from, to) {
+  const a = new Date(`${from}T00:00:00Z`);
+  const b = new Date(`${to}T00:00:00Z`);
+  return Math.max(1, Math.round((b - a) / 86400000) + 1);
+}
+
+function shiftIsoYears(iso, years) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${y + years}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function pctOf(part, whole) {
+  if (part == null || whole == null || !Number(whole)) return null;
+  return round2((Number(part) / Number(whole)) * 100);
+}
+
+function polDist(bal) {
+  const cane = bal.polInCane;
+  return {
+    polInCane: 100,
+    mixJuice: pctOf(bal.polInMixedJuice, cane),
+    bagasse: pctOf(bal.polInBagasse, cane),
+    clearJuice: null, // DigiLog has no clear-juice % cane
+    pressMud: pctOf(bal.polInFilterCake, cane),
+    finalMolasses: pctOf(bal.polInFinalMolasses, cane),
+    undetermined: pctOf(bal.undeterminedLoss, cane),
+    sugar: pctOf(bal.polInSugar, cane),
+  };
+}
+
+async function fetchDmr(conn, from, to) {
+  const [rows] = await conn.query(
+    `SELECT * FROM dmr_daily WHERE \`Date\` IS NOT NULL AND \`Date\` BETWEEN ? AND ? ORDER BY \`Date\``,
+    [from, to]
+  );
+  return rows || [];
+}
+
+async function fetchRange(conn, table, from, to) {
+  try {
+    const [rows] = await conn.query(
+      `SELECT * FROM \`${table}\` WHERE \`Date\` IS NOT NULL AND \`Date\` BETWEEN ? AND ?`,
+      [from, to]
+    );
+    return rows || [];
+  } catch {
+    return [];
+  }
+}
+
+function polBalance(dmrRows) {
+  const wt = (r) => {
+    const t = n(r['CANE CRUSHED [DS]']) + n(r['CANE CRUSHED [REF]']);
+    const toSugar = t - n(r['FOR SYRUP(CANE QTY)']);
+    return toSugar > 0 ? toSugar : t || 1;
+  };
+  const pick = (col) => round2(wavg(dmrRows, col, wt) ?? avg(dmrRows, col));
+  const dmr = computeDmrKpis(dmrRows);
+  return {
+    polInCane: pick('Plant POL IN CANE DS'),
+    polInMixedJuice: pick('Plant POL IN MIXED JUICE DS'),
+    polInBagasse: pick('Plant POL IN BAGASSE DS'),
+    polInFinalMolasses: pick('Plant POL IN F MOL DS'),
+    polInFilterCake: pick('Plant POL IN F CAKE DS'),
+    undeterminedLoss: pick('Plant UNKNOWN  DS'),
+    polInSugar: round2(dmr.sugarRecovery),
+  };
+}
+
+function flowLabels(bal) {
+  const p = (v) => (v == null ? 'N/A' : `${v}`);
+  const share = (part, whole) => {
+    const v = pctOf(part, whole);
+    return v == null ? 'N/A' : `${v} %`;
+  };
+  const cane = bal.polInCane;
+  return {
+    polInCane: `  Pol in Cane (${p(cane)} %) |                   100 %`,
+    bagasse: `  Bagasse (${p(bal.polInBagasse)}%) |              ${share(bal.polInBagasse, cane)}`,
+    mixJuice: `Mix Juice (${p(bal.polInMixedJuice)} %) |              ${share(bal.polInMixedJuice, cane)}`,
+    clearJuice: `Clear Juice (N/A) | N/A`,
+    fCake: `    F.Cake (${p(bal.polInFilterCake)} %) |             ${share(bal.polInFilterCake, cane)}`,
+    sugar: `Sugar (${p(bal.polInSugar)}%) | ${share(bal.polInSugar, cane)}`,
+    molasses: `Molasses (${p(bal.polInFinalMolasses)} %) | ${share(bal.polInFinalMolasses, cane)}`,
+    unLoss: `UN. loss (${p(bal.undeterminedLoss)} %) | ${share(bal.undeterminedLoss, cane)} | `,
+  };
+}
+
+async function caneWindowMetrics(conn, from, to, crushLq) {
+  const days = daysInclusive(from, to);
+  let indentTotal = null;
+  let purchaseTotal = null;
+  try {
+    const [[ind]] = await conn.query(
+      `SELECT SUM(indent_qty) AS total FROM centre_indent_data
+       WHERE indent_date IS NOT NULL AND indent_date BETWEEN ? AND ?`,
+      [from, to]
+    );
+    indentTotal = ind?.total != null ? Number(ind.total) : null;
+  } catch {
+    /* table may be missing */
+  }
+  try {
+    const [[pur]] = await conn.query(
+      `SELECT SUM(purchase_qty) AS total FROM centre_purchase_data
+       WHERE purchase_date IS NOT NULL AND purchase_date BETWEEN ? AND ?`,
+      [from, to]
+    );
+    purchaseTotal = pur?.total != null ? Number(pur.total) : null;
+  } catch {
+    /* table may be missing */
+  }
+
+  const indentLqDay =
+    indentTotal != null && Number.isFinite(indentTotal) ? round2(indentTotal / days / 1e5) : null;
+  const crushLqDay =
+    crushLq != null && Number.isFinite(Number(crushLq)) ? round2(Number(crushLq) / days) : null;
+  const maturity =
+    indentTotal != null && indentTotal > 0 && purchaseTotal != null
+      ? round2((purchaseTotal / indentTotal) * 100)
+      : null;
+
+  let holdCentre = null;
+  let centreYard = null;
+  try {
+    const [[c]] = await conn.query(
+      `SELECT
+         AVG(CASE WHEN holding_time_center >= 0 AND holding_time_center <= 24 THEN holding_time_center END) AS hold_le24,
+         AVG(CASE WHEN yard_waiting_time >= 0 AND yard_waiting_time <= 24 THEN yard_waiting_time END) AS yard_le24
+       FROM cnt_performance
+       WHERE report_date BETWEEN ? AND ? AND ${CENTER}`,
+      [from, to]
+    );
+    holdCentre = round2(c?.hold_le24);
+    centreYard = round2(c?.yard_le24);
+  } catch {
+    /* optional */
+  }
+
+  let gateYard = null;
+  try {
+    const [[g]] = await conn.query(
+      `SELECT AVG(CASE WHEN ${GATE_HRS} >= 0 AND ${GATE_HRS} <= 24 THEN ${GATE_HRS} END) AS wait_le24
+       FROM g_ctc WHERE m_date BETWEEN ? AND ? AND ${GATE}`,
+      [from, to]
+    );
+    gateYard = round2(g?.wait_le24);
+  } catch {
+    /* optional */
+  }
+
+  return {
+    indentLqDay: display(indentLqDay),
+    crushLqDay: display(crushLqDay),
+    maturity: display(maturity),
+    holdCentre: display(holdCentre),
+    gateYard: display(gateYard),
+    centreYard: display(centreYard),
+  };
+}
+
+async function polOnDate(conn, iso) {
+  try {
+    const [rows] = await conn.query(
+      `SELECT \`Plant POL IN CANE DS\` AS pol FROM dmr_daily WHERE \`Date\` = ? LIMIT 1`,
+      [iso]
+    );
+    const v = rows?.[0]?.pol;
+    return v == null || v === '' ? null : round2(Number(v));
+  } catch {
+    return null;
+  }
+}
+
+async function fieldBrix(conn, from, to) {
+  try {
+    const [[r]] = await conn.query(
+      `SELECT AVG(MiddleBrix) AS avg_brix, COUNT(*) AS n
+       FROM brix_field_sampling WHERE \`Date\` BETWEEN ? AND ?`,
+      [from, to]
+    );
+    if (!r || !Number(r.n)) return null;
+    return round2(r.avg_brix);
+  } catch {
+    return null;
+  }
+}
+
+function fmtPct(v) {
+  return v == null ? null : `${v}%`;
+}
+
+function fmtH(v) {
+  if (v == null) return null;
+  const s = Number(v).toFixed(2);
+  return `${s} h`;
+}
+
+function subline(lw, td, unit = '') {
+  const a = lw == null ? 'N/A' : `${lw}${unit}`;
+  const b = td == null ? 'N/A' : `${td}${unit}`;
+  return `Last week: ${a} · till date ${b}`;
+}
+
+(async () => {
+  const root = path.join(__dirname, '..');
+  const env = loadEnv(path.join(root, '.env'));
+  if (!env.DATABASE_URL) {
+    console.error('DATABASE_URL missing');
+    process.exit(1);
+  }
+
+  const conn = await mysql.createConnection({ uri: env.DATABASE_URL, dateStrings: true });
+  await conn.query('SET SESSION TRANSACTION READ ONLY');
+  await conn.query('START TRANSACTION READ ONLY');
+
+  const [[meta]] = await conn.query('SELECT DATABASE() AS db, @@hostname AS host');
+  console.log('DB', meta.db, 'host', meta.host, 'uri', maskUri(env.DATABASE_URL));
+
+  async function hasCrush(from, to) {
+    const [[dmr]] = await conn.query(
+      `SELECT COUNT(*) AS c,
+        COALESCE(SUM(COALESCE(\`CANE CRUSHED [DS]\`,0)+COALESCE(\`CANE CRUSHED [REF]\`,0)),0) AS crush
+       FROM dmr_daily WHERE \`Date\` BETWEEN ? AND ?`,
+      [from, to]
+    );
+    return Number(dmr.c) > 0 && Number(dmr.crush) > 0;
+  }
+  async function latestCrushDate() {
+    const [[r]] = await conn.query(
+      `SELECT MAX(\`Date\`) AS d FROM dmr_daily
+       WHERE COALESCE(\`CANE CRUSHED [DS]\`,0)+COALESCE(\`CANE CRUSHED [REF]\`,0) > 0`
+    );
+    return r?.d ? String(r.d).slice(0, 10) : null;
+  }
+
+  const resolved = await resolveSpeSeasonWindows({
+    preferredWeekEnd: '2026-12-04',
+    hasCrush,
+    latestCrushDate,
+  });
+  const { windows, seasonUsed, fallback } = resolved;
+  console.log('Season used:', seasonUsed);
+  console.log('CW', windows.cw, 'LW', windows.lw, 'TD', windows.td);
+
+  async function metricsFor(win) {
+    const dmrRows = await fetchDmr(conn, win.from, win.to);
+    const powerRows = await fetchRange(conn, 'ph_power', win.from, win.to);
+    const steamRows = await fetchRange(conn, 'ph_steam', win.from, win.to);
+    const distilleryRows = await fetchRange(conn, 'distillery_operations', win.from, win.to);
+    return {
+      dmrRows,
+      spe: computeSpeWindowMetrics({
+        dmrRows,
+        powerRows,
+        steamRows,
+        distilleryRows,
+        from: win.from,
+        to: win.to,
+        baggingCapacityQtl: null,
+      }),
+      loss: computeLossWindow(dmrRows),
+      pol: polBalance(dmrRows),
+    };
+  }
+
+  const cwM = await metricsFor(windows.cw);
+  const lwM = await metricsFor(windows.lw);
+  const tdM = await metricsFor(windows.td);
+  const grid = buildSpeGrid({ cw: cwM.spe, lw: lwM.spe, td: tdM.spe }).map((r) => ({
+    ...r,
+    cw: display(r.cw),
+    lw: display(r.lw),
+    td: display(r.td),
+  }));
+
+  const daily = buildLossDailySeries(tdM.dmrRows).map((d) => ({
+    ...d,
+    label: formatTrendLabel(d.date),
+  }));
+
+  // Slide 2 — DigiLog has no budget master; missing cells → N/A
+  const slide2 = {
+    production: {
+      sugar: { cmBudget: null, cmActual: display(tdM.spe.sugarLq), lmBudget: null, lmActual: display(null), ytdBudget: null, ytdActual: display(tdM.spe.sugarLq) },
+      power: { cmBudget: null, cmActual: display(tdM.spe.powerGenLu), lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: display(tdM.spe.powerGenLu) },
+      ethanol: { cmBudget: null, cmActual: display(tdM.spe.ethanolLl), lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: display(tdM.spe.ethanolLl) },
+    },
+    sales: {
+      sugar: { cmBudget: null, cmActual: null, lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: null },
+      power: { cmBudget: null, cmActual: display(tdM.spe.powerExportLu), lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: display(tdM.spe.powerExportLu) },
+      ethanol: { cmBudget: null, cmActual: null, lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: null },
+    },
+  };
+
+  const distCw = polDist(cwM.pol);
+  const distLw = polDist(lwM.pol);
+
+  const caneCw = await caneWindowMetrics(conn, windows.cw.from, windows.cw.to, cwM.spe.crushLq);
+  const caneLw = await caneWindowMetrics(conn, windows.lw.from, windows.lw.to, lwM.spe.crushLq);
+  const caneTd = await caneWindowMetrics(conn, windows.td.from, windows.td.to, tdM.spe.crushLq);
+
+  const polDay = await polOnDate(conn, windows.cw.to);
+  const polDayLy = await polOnDate(conn, shiftIsoYears(windows.cw.to, -1));
+  const brix = await fieldBrix(conn, windows.cw.from, windows.cw.to);
+
+  const airaTd = {
+    polInCane: display(tdM.pol.polInCane),
+    polInMixedJuice: display(tdM.pol.polInMixedJuice),
+    polInBagasse: display(tdM.pol.polInBagasse),
+    polInFilterCake: display(tdM.pol.polInFilterCake),
+    polInFinalMolasses: display(tdM.pol.polInFinalMolasses),
+    undeterminedLoss: display(tdM.pol.undeterminedLoss),
+    totalLoss: display(tdM.loss.total),
+    recovery: display(tdM.spe.sugarRecovery ?? tdM.pol.polInSugar),
+  };
+
+  const payload = {
+    seasonUsed,
+    fallback,
+    windows,
+    weekLabel: fmtWeekLabel(windows.cw.from, windows.cw.to),
+    slide2,
+    slide3: { grid },
+    slide4: {
+      totals: {
+        cw: display(cwM.loss.total),
+        lw: display(lwM.loss.total),
+        td: display(tdM.loss.total),
+      },
+      components: {
+        bagasse: { cw: display(cwM.loss.bagasse), lw: display(lwM.loss.bagasse), td: display(tdM.loss.bagasse) },
+        fCake: { cw: display(cwM.loss.fCake), lw: display(lwM.loss.fCake), td: display(tdM.loss.fCake) },
+        fMol: { cw: display(cwM.loss.fMol), lw: display(lwM.loss.fMol), td: display(tdM.loss.fMol) },
+        unknown: { cw: display(cwM.loss.unknown), lw: display(lwM.loss.unknown), td: display(tdM.loss.unknown) },
+      },
+      daily,
+    },
+    slide5: {
+      thisWeek: cwM.pol,
+      lastWeek: lwM.pol,
+      flowThisWeek: flowLabels(cwM.pol),
+      flowLastWeek: flowLabels(lwM.pol),
+    },
+    slide6: {
+      thisWeek: distCw,
+      lastWeek: distLw,
+    },
+    slide7: {
+      thisWeek: {
+        polInCane: display(cwM.pol.polInCane),
+        mixJuice: display(cwM.pol.polInMixedJuice),
+        bagasse: display(cwM.pol.polInBagasse),
+        pressMud: display(cwM.pol.polInFilterCake),
+        finalMolasses: display(cwM.pol.polInFinalMolasses),
+        undetermined: display(cwM.pol.undeterminedLoss),
+        sugar: display(cwM.pol.polInSugar),
+      },
+      lastWeek: {
+        polInCane: display(lwM.pol.polInCane),
+        mixJuice: display(lwM.pol.polInMixedJuice),
+        bagasse: display(lwM.pol.polInBagasse),
+        pressMud: display(lwM.pol.polInFilterCake),
+        finalMolasses: display(lwM.pol.polInFinalMolasses),
+        undetermined: display(lwM.pol.undeterminedLoss),
+        sugar: display(lwM.pol.polInSugar),
+      },
+    },
+    slide8: {
+      asOn: windows.cw.to,
+      title: `Pol Balance Comparison with Nearby as on ${windows.cw.to.slice(8, 10)}.${windows.cw.to.slice(5, 7)}.${windows.cw.to.slice(0, 4)} (To Date)`,
+      aira: airaTd,
+      // Peer mills not in DigiLog
+      gola: null,
+      kumbhi: null,
+      hargaon: null,
+    },
+    slide10: {
+      periodBanner: fmtScorecardPeriod(windows.cw.from, windows.cw.to),
+      dailyIndent: {
+        value: caneCw.indentLqDay,
+        sub: subline(caneLw.indentLqDay, caneTd.indentLqDay),
+      },
+      dailyCrush: {
+        value: caneCw.crushLqDay,
+        sub: subline(caneLw.crushLqDay, caneTd.crushLqDay),
+      },
+      maturity: {
+        value: caneCw.maturity == null ? null : `${caneCw.maturity}%`,
+        sub: subline(
+          caneLw.maturity == null ? null : `${caneLw.maturity}%`,
+          caneTd.maturity == null ? null : `${caneTd.maturity}%`
+        ),
+      },
+      polInCaneDay: {
+        value: fmtPct(polDay),
+        sub:
+          polDayLy == null
+            ? 'Last season, same crop day: N/A'
+            : `Last season, same crop day: ${polDayLy}%`,
+      },
+      holdCentre: {
+        value: fmtH(caneCw.holdCentre),
+        sub: subline(
+          caneLw.holdCentre == null ? null : Number(caneLw.holdCentre).toFixed(2),
+          caneTd.holdCentre == null ? null : Number(caneTd.holdCentre).toFixed(2),
+          ' h'
+        ),
+      },
+      gateYard: {
+        value: fmtH(caneCw.gateYard),
+        sub: subline(
+          caneLw.gateYard == null ? null : Number(caneLw.gateYard).toFixed(2),
+          caneTd.gateYard == null ? null : Number(caneTd.gateYard).toFixed(2),
+          ' h'
+        ),
+      },
+      centreYard: {
+        value: fmtH(caneCw.centreYard),
+        sub: subline(
+          caneLw.centreYard == null ? null : Number(caneLw.centreYard).toFixed(2),
+          caneTd.centreYard == null ? null : Number(caneTd.centreYard).toFixed(2),
+          ' h'
+        ),
+      },
+      fieldBrix: {
+        value: fmtPct(brix),
+      },
+    },
+  };
+
+  await conn.query('ROLLBACK');
+  await conn.end();
+
+  const exportsDir = path.join(root, 'exports');
+  fs.mkdirSync(exportsDir, { recursive: true });
+  const jsonPath = path.join(exportsDir, 'monday-slides-data.json');
+  fs.writeFileSync(jsonPath, JSON.stringify(payload, null, 2));
+  console.log('Wrote', jsonPath);
+
+  const template = path.join(root, 'templates', 'monday-review-template.pptx');
+  if (!fs.existsSync(template)) {
+    console.error('Missing template:', template);
+    process.exit(1);
+  }
+  const outPptx = path.join(exportsDir, 'Monday_Review_Slides_1_10.pptx');
+  const pyCmd = process.platform === 'win32' ? 'python' : 'python3';
+  const py = spawnSync(
+    pyCmd,
+    [path.join(__dirname, 'fill_monday_review_slides.py'), template, jsonPath, outPptx],
+    { encoding: 'utf8' }
+  );
+  if (py.error) {
+    // Fallback for some Windows installs
+    if (pyCmd === 'python') {
+      const py2 = spawnSync(
+        'py',
+        ['-3', path.join(__dirname, 'fill_monday_review_slides.py'), template, jsonPath, outPptx],
+        { encoding: 'utf8' }
+      );
+      if (py2.stdout) process.stdout.write(py2.stdout);
+      if (py2.stderr) process.stderr.write(py2.stderr);
+      if (py2.status !== 0) {
+        console.error('Python fill failed');
+        process.exit(py2.status || 1);
+      }
+    } else {
+      console.error('Python fill failed to start:', py.error.message);
+      process.exit(1);
+    }
+  } else {
+    if (py.stdout) process.stdout.write(py.stdout);
+    if (py.stderr) process.stderr.write(py.stderr);
+    if (py.status !== 0) {
+      console.error('Python fill failed');
+      process.exit(py.status || 1);
+    }
+  }
+
+  console.log('PPT data date ranges:');
+  console.log(`  Season used : ${seasonUsed}`);
+  console.log(`  Current Week: ${windows.cw.from} → ${windows.cw.to}`);
+  console.log(`  Last Week   : ${windows.lw.from} → ${windows.lw.to}`);
+  console.log(`  Till Date   : ${windows.td.from} → ${windows.td.to}`);
+  console.log('Wrote', outPptx);
+})().catch((e) => {
+  console.error('ERR', e.message);
+  process.exit(1);
+});
