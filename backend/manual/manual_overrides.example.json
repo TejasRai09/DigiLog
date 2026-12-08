@@ -1,0 +1,33 @@
+{
+  "_comment": "Copy to manual_overrides.json (gitignored). Non-null values override DigiLog extract. Leave null/omit to keep DigiLog or blank.",
+  "slide2": {
+    "production": {
+      "sugar": { "cmBudget": null, "lmBudget": null, "ytdBudget": null },
+      "power": { "cmBudget": null, "lmBudget": null, "ytdBudget": null },
+      "ethanol": { "cmBudget": null, "lmBudget": null, "ytdBudget": null }
+    },
+    "sales": {
+      "sugar": { "cmActual": null, "lmActual": null, "ytdActual": null },
+      "ethanol": { "cmActual": null, "lmActual": null, "ytdActual": null }
+    }
+  },
+  "slide8": {
+    "gola": {
+      "polInCane": null,
+      "polInMixedJuice": null,
+      "polInBagasse": null,
+      "polInFilterCake": null,
+      "polInFinalMolasses": null,
+      "undeterminedLoss": null,
+      "totalLoss": null,
+      "recovery": null
+    },
+    "kumbhi": null,
+    "hargaon": null
+  },
+  "slide17": {},
+  "slide23": {},
+  "slide52": {},
+  "slide56": {},
+  "slide94": {}
+}
