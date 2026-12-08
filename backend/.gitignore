@@ -24,9 +24,10 @@ coverage/
 # Runtime uploads (avatars — served at /uploads)
 uploads/
 
-# Generated SPE Slide 3 exports (regenerate with npm run spe:slide3)
+# Generated SPE / Monday Review exports
 exports/*.pptx
 exports/*.xlsx
+exports/*.json
 
 # Editor
 .idea/

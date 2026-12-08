@@ -71,7 +71,9 @@
     "backlog:import": "node scripts/import-backlog-lab-csv.js",
     "": "node scripts/import-backlog-lab-csv.js --truncate",
     "db:import-cane-performance": "node --max-old-space-size=768 scripts/import-cane-performance.js",
-    "spe:slide3": "node scripts/spe-slide3-snapshot.js"
+    "spe:slide3": "node scripts/spe-slide3-snapshot.js",
+    "spe:slide4": "node scripts/spe-slide4-snapshot.js",
+    "spe:monday-slides": "node scripts/spe-monday-slides.js"
   },
   "dependencies": {
     "@prisma/client": "^7.8.0",
