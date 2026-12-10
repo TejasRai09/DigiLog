@@ -1,10 +1,11 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { MdChevronRight, MdGridView, MdHome, MdInsights, MdViewList } from 'react-icons/md';
+import { MdChevronRight, MdGridView, MdHome, MdInsights, MdSlideshow, MdViewList } from 'react-icons/md';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
 import Spinner from '../components/Spinner';
 import BiBentoHub from '../components/bi/BiBentoHub';
+import MondayReviewExportModal from '../components/bi/MondayReviewExportModal';
 import { BI_CONTROL_TOWER_APP_NAME, biDashboardPath } from '../config/biDashboardRoutes';
 import { sortBiHubForms } from '../config/biHubMeta';
 
@@ -23,6 +24,7 @@ const BiControlTower = () => {
   const [app, setApp] = useState(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState(readStoredView);
+  const [pptModalOpen, setPptModalOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -93,6 +95,14 @@ const BiControlTower = () => {
 
           {forms.length > 0 && (
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPptModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-blue-700"
+              >
+                <MdSlideshow className="h-4 w-4" aria-hidden />
+                Monday Review PPT
+              </button>
               <div
                 className="inline-flex rounded-full border border-slate-200 bg-white/90 p-0.5 shadow-sm backdrop-blur-md"
                 role="group"
@@ -152,6 +162,7 @@ const BiControlTower = () => {
           </div>
         )}
       </div>
+      <MondayReviewExportModal open={pptModalOpen} onClose={() => setPptModalOpen(false)} />
     </main>
   );
 };
