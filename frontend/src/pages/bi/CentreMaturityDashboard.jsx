@@ -158,6 +158,13 @@ const MaturityTable = ({ data, tableIndex, darkMode, searchQuery, topRankMap }) 
     return totalPurchase / totalIndent;
   }, [totalIndent, totalPurchase]);
 
+  const totalIndentPurchy = useMemo(() => filtered.reduce((s, r) => s + (r.indentPurchy || 0), 0), [filtered]);
+  const totalPurchasePurchy = useMemo(() => filtered.reduce((s, r) => s + (r.purchasePurchy || 0), 0), [filtered]);
+  const avgPurchyMaturity = useMemo(() => {
+    if (totalIndentPurchy === 0) return 0;
+    return totalPurchasePurchy / totalIndentPurchy;
+  }, [totalIndentPurchy, totalPurchasePurchy]);
+
   return (
     <div className={`flex flex-col rounded-2xl border overflow-hidden transition-all duration-300 hover:shadow-lg
       ${darkMode
@@ -178,13 +185,15 @@ const MaturityTable = ({ data, tableIndex, darkMode, searchQuery, topRankMap }) 
       </div>
 
       {/* Column headers */}
-      <div className={`grid grid-cols-[1fr_70px_75px] px-3 py-2 text-[10px] font-bold uppercase tracking-wider border-b
+      <div className={`grid grid-cols-[32px_1fr_58px_66px_66px] gap-2 pl-2.5 pr-4 py-2 items-center text-[9px] font-bold uppercase tracking-wide leading-tight border-b
         ${darkMode
           ? 'text-slate-400 border-slate-700/50 bg-slate-800/30'
           : 'text-slate-500 border-slate-100 bg-slate-50/40'}`}>
+        <span>Rank</span>
         <span>Center Name</span>
         <span className="text-right">Indent</span>
-        <span className="text-right">Maturity</span>
+        <span className="text-right" title="Qty-wise Maturity (Purchase Qty / Indent Qty)">Qty<br />Maturity</span>
+        <span className="text-right" title="Purchy-wise Maturity (Purchased Purchies / Indented Purchies)">Purchy<br />Maturity</span>
       </div>
 
       {/* Scrollable rows */}
@@ -196,28 +205,41 @@ const MaturityTable = ({ data, tableIndex, darkMode, searchQuery, topRankMap }) 
         ) : (
           filtered.map((row, i) => (
             <div key={row.center + i}
-              className={`grid grid-cols-[1fr_70px_75px] px-3 py-[7px] items-center text-[12px] border-b transition-colors duration-150
+              className={`grid grid-cols-[32px_1fr_58px_66px_66px] gap-2 px-2.5 py-[7px] items-center text-[12px] border-b transition-colors duration-150
                 ${darkMode
                   ? `border-slate-800/50 ${i % 2 === 0 ? 'bg-slate-900/30' : 'bg-slate-900/60'} hover:bg-slate-800/80`
                   : `border-slate-50 ${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'} hover:bg-blue-50/30`}`}>
+              <span className="flex items-center justify-center">
+                <TopTenBadge rank={topRankMap.get(row.center)} />
+              </span>
               <span className={`font-medium truncate pr-1 ${darkMode ? 'text-slate-200' : 'text-slate-700'}`}
                 title={row.center}>
-                <span className="flex items-center gap-2 min-w-0">
-                  <TopTenBadge rank={topRankMap.get(row.center)} />
-                  <span className="truncate">{row.center}</span>
-                </span>
+                {row.center}
               </span>
               <span className={`text-right tabular-nums font-semibold ${darkMode ? 'text-slate-300' : 'text-slate-600'}`}>
                 {row.indent.toLocaleString('en-IN')}
               </span>
-              <span
-                className="text-right tabular-nums font-bold rounded-md px-1.5 py-0.5 text-[11px]"
-                style={{
-                  background: maturityBadgeTone(row.maturity).bg,
-                  color: maturityBadgeTone(row.maturity).text,
-                  boxShadow: maturityBadgeTone(row.maturity).shadow,
-                }}>
-                {(row.maturity * 100).toFixed(1)}%
+              <span className="flex justify-end">
+                <span
+                  className="inline-block whitespace-nowrap tabular-nums font-bold rounded-md px-1.5 py-0.5 text-[11px]"
+                  style={{
+                    background: maturityBadgeTone(row.maturity).bg,
+                    color: '#000000',
+                    boxShadow: maturityBadgeTone(row.maturity).shadow,
+                  }}>
+                  {(row.maturity * 100).toFixed(1)}%
+                </span>
+              </span>
+              <span className="flex justify-end">
+                <span
+                  className="inline-block whitespace-nowrap tabular-nums font-bold rounded-md px-1.5 py-0.5 text-[11px]"
+                  style={{
+                    background: maturityBadgeTone(row.purchyMaturity ?? 0).bg,
+                    color: '#000000',
+                    boxShadow: maturityBadgeTone(row.purchyMaturity ?? 0).shadow,
+                  }}>
+                  {((row.purchyMaturity ?? 0) * 100).toFixed(1)}%
+                </span>
               </span>
             </div>
           ))
@@ -225,15 +247,20 @@ const MaturityTable = ({ data, tableIndex, darkMode, searchQuery, topRankMap }) 
       </div>
 
       {/* Summary footer */}
-      <div className={`grid grid-cols-[1fr_70px_75px] px-3 py-2 text-[11px] font-bold border-t
+      <div className={`grid grid-cols-[32px_1fr_58px_66px_66px] gap-2 pl-2.5 pr-4 py-2 text-[11px] font-bold border-t
         ${darkMode
           ? 'border-slate-700/50 bg-slate-800/60 text-slate-300'
           : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+        <span />
         <span>Total / Avg</span>
         <span className="text-right tabular-nums">{totalIndent.toLocaleString('en-IN')}</span>
         <span className="text-right tabular-nums"
           style={{ color: maturityColor(avgMaturity) }}>
           {(avgMaturity * 100).toFixed(1)}%
+        </span>
+        <span className="text-right tabular-nums"
+          style={{ color: maturityColor(avgPurchyMaturity) }}>
+          {(avgPurchyMaturity * 100).toFixed(1)}%
         </span>
       </div>
     </div>
@@ -261,10 +288,12 @@ export default function CentreMaturityDashboard() {
 
   // API Live Data State
   const [centers, setCenters] = useState([]);
+  const [rankBy, setRankBy] = useState('qty');
   const [seasonKpi, setSeasonKpi] = useState({
     indentQty: { value: '0', change: null, variance: null, isUp: true },
     purchaseQty: { value: '0', change: null, variance: null, isUp: true },
     maturity: { value: 0, variance: null, change: null, isUp: true },
+    purchyMaturity: { value: 0, variance: null, change: null, isUp: true, indentPurchy: 0, purchasePurchy: 0 },
     hasCompare: false,
     compareLabel: '',
   });
@@ -470,28 +499,32 @@ export default function CentreMaturityDashboard() {
     setRangePreset(type);
   };
 
+  const sortedCenters = useMemo(() => {
+    const key = rankBy === 'purchy' ? 'purchyMaturity' : 'maturity';
+    return [...centers].sort((a, b) => (b[key] || 0) - (a[key] || 0) || a.center.localeCompare(b.center));
+  }, [centers, rankBy]);
+
   // Split center data into 4 columns for display
   const tables = useMemo(() => {
-    if (!centers.length) return [[], [], [], []];
-    const quarter = Math.ceil(centers.length / 4);
+    if (!sortedCenters.length) return [[], [], [], []];
+    const quarter = Math.ceil(sortedCenters.length / 4);
     return [
-      centers.slice(0, quarter),
-      centers.slice(quarter, quarter * 2),
-      centers.slice(quarter * 2, quarter * 3),
-      centers.slice(quarter * 3)
+      sortedCenters.slice(0, quarter),
+      sortedCenters.slice(quarter, quarter * 2),
+      sortedCenters.slice(quarter * 2, quarter * 3),
+      sortedCenters.slice(quarter * 3)
     ];
-  }, [centers]);
+  }, [sortedCenters]);
   const globalTopRankMap = useMemo(() => {
     const source = searchQuery
-      ? centers.filter(r => r.center.toLowerCase().includes(searchQuery.toLowerCase()))
-      : centers;
+      ? sortedCenters.filter(r => r.center.toLowerCase().includes(searchQuery.toLowerCase()))
+      : sortedCenters;
     return new Map(
-      [...source]
-        .sort((a, b) => (b.maturity || 0) - (a.maturity || 0))
+      source
         .slice(0, 10)
         .map((r, idx) => [r.center, idx + 1])
     );
-  }, [centers, searchQuery]);
+  }, [sortedCenters, searchQuery]);
 
   // Grand totals
   const grandTotalIndent = useMemo(() => centers.reduce((s, r) => s + (r.indent || 0), 0), [centers]);
@@ -500,6 +533,12 @@ export default function CentreMaturityDashboard() {
     if (grandTotalIndent === 0) return 0;
     return grandTotalPurchase / grandTotalIndent;
   }, [grandTotalIndent, grandTotalPurchase]);
+  const grandTotalIndentPurchy = useMemo(() => centers.reduce((s, r) => s + (r.indentPurchy || 0), 0), [centers]);
+  const grandTotalPurchasePurchy = useMemo(() => centers.reduce((s, r) => s + (r.purchasePurchy || 0), 0), [centers]);
+  const grandAvgPurchyMaturity = useMemo(() => {
+    if (grandTotalIndentPurchy === 0) return 0;
+    return grandTotalPurchasePurchy / grandTotalIndentPurchy;
+  }, [grandTotalIndentPurchy, grandTotalPurchasePurchy]);
   const totalCentersCount = centers.length;
 
   return (
@@ -618,8 +657,8 @@ export default function CentreMaturityDashboard() {
 
       <main className="w-full px-3 py-4 sm:px-4 space-y-4">
 
-        {/* ─── Top KPI Cards (Indent & Purchase Qty) ─────────────────── */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        {/* ─── Top KPI Cards (Indent, Purchase Qty, Qty Maturity & Purchy Maturity) ─── */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
           <KpiCard
             title="Indent Qty (Qtl)"
             value={seasonKpi.indentQty.value}
@@ -645,50 +684,91 @@ export default function CentreMaturityDashboard() {
             subtitle={compareBadgeLabel}
           />
 
-          {/* Average Maturity Card — use season KPI (same formula as PBI) */}
-          <div className={`relative overflow-hidden rounded-2xl border p-4 transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5
-            ${darkMode ? 'bg-slate-900/80 border-slate-700/50 hover:border-slate-600' : 'bg-white border-slate-200/80 hover:border-slate-300 shadow-sm'}`}>
-            <div className="absolute top-0 left-0 right-0 h-1 rounded-t-2xl" style={{ background: `linear-gradient(90deg, ${maturityColor((seasonKpi.maturity?.value || 0) / 100)}, ${maturityColor((seasonKpi.maturity?.value || 0) / 100)}88)` }} />
-            <div className="flex items-start justify-between">
-              <div className="flex-1">
-                <p className={`text-[11px] font-semibold tracking-wide uppercase mb-1 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Maturity %
-                </p>
-                <div className="flex items-baseline gap-2">
-                  <p className="text-2xl font-extrabold tracking-tight" style={{ color: maturityColor((seasonKpi.maturity?.value || grandAvgMaturity * 100) / 100) }}>
-                    {(seasonKpi.maturity?.value != null
-                      ? seasonKpi.maturity.value
-                      : grandAvgMaturity * 100
-                    ).toFixed(2)}%
+          {[
+            {
+              label: 'Maturity % (Qty-wise)',
+              val: seasonKpi.maturity?.value != null ? seasonKpi.maturity.value : grandAvgMaturity * 100,
+              kpi: seasonKpi.maturity,
+              subtext: compareBadgeLabel,
+            },
+            {
+              label: 'Maturity % (Purchy-wise)',
+              val: seasonKpi.purchyMaturity?.value != null ? seasonKpi.purchyMaturity.value : grandAvgPurchyMaturity * 100,
+              kpi: seasonKpi.purchyMaturity,
+              subtext: seasonKpi.purchyMaturity?.indentPurchy
+                ? `${Number(seasonKpi.purchyMaturity.purchasePurchy || 0).toLocaleString('en-IN')} / ${Number(seasonKpi.purchyMaturity.indentPurchy).toLocaleString('en-IN')} purchies`
+                : compareBadgeLabel,
+            },
+          ].map((card) => (
+            <div key={card.label} className={`relative overflow-hidden rounded-2xl border p-4 transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5
+              ${darkMode ? 'bg-slate-900/80 border-slate-700/50 hover:border-slate-600' : 'bg-white border-slate-200/80 hover:border-slate-300 shadow-sm'}`}>
+              <div className="absolute top-0 left-0 right-0 h-1 rounded-t-2xl" style={{ background: `linear-gradient(90deg, ${maturityColor((card.val || 0) / 100)}, ${maturityColor((card.val || 0) / 100)}88)` }} />
+              <div className="flex items-start justify-between">
+                <div className="flex-1">
+                  <p className={`text-[11px] font-semibold tracking-wide uppercase mb-1 ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {card.label}
                   </p>
-                </div>
-                <div className="mt-2 flex items-center gap-2 flex-wrap">
-                  {seasonKpi.hasCompare && seasonKpi.maturity?.change != null ? (
-                    <span className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold
-                      ${seasonKpi.maturity.isUp
-                        ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400'
-                        : 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400'}`}>
-                      {seasonKpi.maturity.isUp ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
-                      {seasonKpi.maturity.variance != null && (
-                        <span className="mr-0.5">{formatVariance(seasonKpi.maturity.variance)}</span>
-                      )}
-                      ({Number(seasonKpi.maturity.change).toFixed(2)}%)
+                  <div className="flex items-baseline gap-2">
+                    <p className="text-2xl font-extrabold tracking-tight" style={{ color: maturityColor((card.val || 0) / 100) }}>
+                      {Number(card.val || 0).toFixed(2)}%
+                    </p>
+                  </div>
+                  <div className="mt-2 flex items-center gap-2 flex-wrap">
+                    {seasonKpi.hasCompare && card.kpi?.change != null ? (
+                      <span className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold
+                        ${card.kpi.isUp
+                          ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400'
+                          : 'bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400'}`}>
+                        {card.kpi.isUp ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
+                        {card.kpi.variance != null && (
+                          <span className="mr-0.5">{formatVariance(card.kpi.variance)}</span>
+                        )}
+                        ({Number(card.kpi.change).toFixed(2)}%)
+                      </span>
+                    ) : (
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium
+                        ${darkMode ? 'bg-slate-800 text-slate-500' : 'bg-slate-100 text-slate-400'}`}>
+                        No prior data
+                      </span>
+                    )}
+                    <span className={`text-[10px] font-medium ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+                      {card.subtext}
                     </span>
-                  ) : (
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium
-                      ${darkMode ? 'bg-slate-800 text-slate-500' : 'bg-slate-100 text-slate-400'}`}>
-                      No prior data
-                    </span>
-                  )}
-                  <span className={`text-[10px] font-medium ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>
-                    {compareBadgeLabel}
-                  </span>
+                  </div>
                 </div>
-              </div>
-              <div className={`p-2.5 rounded-xl ${darkMode ? 'bg-slate-800' : 'bg-slate-50'}`} style={{ color: maturityColor((seasonKpi.maturity?.value || grandAvgMaturity * 100) / 100) }}>
-                <TrendingUp className="w-5 h-5" />
+                <div className={`p-2.5 rounded-xl ${darkMode ? 'bg-slate-800' : 'bg-slate-50'}`} style={{ color: maturityColor((card.val || 0) / 100) }}>
+                  <TrendingUp className="w-5 h-5" />
+                </div>
               </div>
             </div>
+          ))}
+        </div>
+
+        {/* ─── Rank By Toggle ─────────────────────────────────────────── */}
+        <div className="flex items-center justify-between gap-2">
+          <div className={`inline-flex items-center gap-1 rounded-xl border p-1 ${darkMode ? 'border-slate-700/60 bg-slate-900/70' : 'border-slate-200 bg-white shadow-sm'}`}>
+            <span className={`px-2 text-[10px] font-bold uppercase tracking-wider ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+              Rank By
+            </span>
+            {[
+              { id: 'qty', label: 'Qty Maturity' },
+              { id: 'purchy', label: 'Purchy Maturity' },
+            ].map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setRankBy(opt.id)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${
+                  rankBy === opt.id
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : darkMode
+                      ? 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
 
