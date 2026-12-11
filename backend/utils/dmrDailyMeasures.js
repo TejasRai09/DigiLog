@@ -87,6 +87,9 @@ function computeDmrKpis(dmrRows) {
 
   const wtSugar = caneToSugarRow;
 
+  const caneForSyrup = sum(rows, 'FOR SYRUP(CANE QTY)');
+  const baggingActual = sum(rows, 'SUGAR BAG PLANT') || sugarOut || sugarProd;
+
   return {
     yardBal: avg(rows, 'YARD BAL  8 AM'),
     polInCane: wavg(rows, 'Plant POL IN CANE DS', wtSugar) ?? avg(rows, 'Plant POL IN CANE DS'),
@@ -96,6 +99,8 @@ function computeDmrKpis(dmrRows) {
     crush,
     caneDs,
     caneRs,
+    caneForSyrup,
+    baggingActual,
     sugarTotal: sugarProd,
     sugarOutput: sugarOut || sugarProd,
     sugarRecovery: wavg(rows, 'AV. RECOVERY%', wtSugar) ?? avg(rows, 'AV. RECOVERY%'),

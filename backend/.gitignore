@@ -24,6 +24,11 @@ coverage/
 # Runtime uploads (avatars — served at /uploads)
 uploads/
 
+# Generated SPE / Monday Review exports
+exports/*.pptx
+exports/*.xlsx
+exports/*.json
+
 # Editor
 .idea/
 *.swp

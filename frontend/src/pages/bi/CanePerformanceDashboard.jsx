@@ -929,7 +929,7 @@ const LogisticsCommandPanel = ({
             <div>
               <p className={`text-[10px] font-bold uppercase tracking-wider ${dm ? "text-slate-400" : "text-slate-500"}`}>{cfg.kpi2}</p>
               <p className={`text-2xl font-black mt-1 ${dm ? "text-white" : "text-slate-900"}`}>
-                {fmtHhMm(kpis.avg)}
+                {fmtHhMm(kpis.avg)} <span className="text-sm font-bold opacity-70">hrs</span>
               </p>
             </div>
             <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900 flex items-center justify-center">
@@ -1302,7 +1302,7 @@ const LogisticsCommandPanel = ({
               <div className="grid grid-cols-2 gap-3">
                 <div className={`p-4 rounded-xl border ${dm ? "bg-slate-800/50 border-slate-800" : "bg-slate-50 border-slate-100"}`}>
                   <p className="text-[10px] text-slate-500">{cfg.timeLabel}</p>
-                  <p className={`text-xl font-black mt-1 ${dm ? "text-white" : "text-slate-900"}`}>{fmtHhMm(drawer.time)}</p>
+                  <p className={`text-xl font-black mt-1 ${dm ? "text-white" : "text-slate-900"}`}>{fmtHhMm(drawer.time)} <span className="text-xs font-bold opacity-70">hrs</span></p>
                 </div>
                 <div className={`p-4 rounded-xl border ${dm ? "bg-slate-800/50 border-slate-800" : "bg-slate-50 border-slate-100"}`}>
                   <p className="text-[10px] text-slate-500">{cfg.volumeLabel}</p>
@@ -1693,7 +1693,7 @@ function overrunMap(list) {
 }
 
 const NUM_KEYS = new Set([
-  "purchy","caneQty","qty","totalChallan","yardWaiting","waCane","truckTransit","truckHolding","caneHolding","caneHoldingCenter","caneHoldingGate",
+  "purchy","caneQty","qty","totalChallan","centerYardTrucks","yardWaiting","waCane","truckTransit","truckHolding","caneHolding","caneHoldingCenter","caneHoldingGate",
   "totalCanePurchased","noOfPurchy","avgPurchySize","avgOverrun","isCenter","trips","cane","avgCenterWait","farmerVehicleHold",
   "avgTravelToYard","avgYardWait","minYardWait","maxYardWait","avgDongaWait","devGateYard","devCenterYard",
   "devMill","vehicles","avgYardHrs","devOver8H","avgDongaHrs","devOver05H","holdingHrs","transitHrs",
@@ -2404,7 +2404,9 @@ export default function CanePerformanceDashboard(){
       gateDongaHrs: n(liveData?.gateDongaHrs),
       avgYardWait: n(liveData?.kpis?.yardWaiting) || wAvg(gateYard, 'avgYardWait'),
       avgCenterYardWait: wAvg(center, 'avgYardWait'),
-      centerYardVehicles: sumTrips(center),
+      centerYardVehicles: liveData?.kpis?.centerYardTrucks != null
+        ? n(liveData.kpis.centerYardTrucks)
+        : sumTrips(center),
       avgDongaWait: n(liveData?.kpis?.waCane) || wAvg(gateMill, 'avgDongaWait'),
       truckHolding: n(liveData?.kpis?.truckHolding),
       avgCenterWaitKpi: n(liveData?.kpis?.avgCenterWait) || wAvg(center, 'avgCenterWait'),

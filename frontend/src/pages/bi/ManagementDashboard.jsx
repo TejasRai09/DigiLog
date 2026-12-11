@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FaIndustry, FaLeaf, FaCubes } from 'react-icons/fa';
 import {
+  MdDownload,
   MdElectricBolt,
   MdFilterList,
   MdInsights,
@@ -112,6 +113,7 @@ export default function ManagementDashboard() {
   const [compareAlignChoice, setCompareAlignChoice] = useState(null);
   const [pyData, setPyData] = useState(null);
   const [pyLoading, setPyLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [seasonMapping, setSeasonMapping] = useState({});
 
   useTrackBiInteraction({
@@ -256,6 +258,40 @@ export default function ManagementDashboard() {
     })();
     return () => { cancelled = true; };
   }, [priorRange, dma]);
+
+  const handleExportRawData = useCallback(async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const params = new URLSearchParams();
+      if (from) params.set('from', from);
+      if (to) params.set('to', to);
+      params.set('dma', String(dma));
+      if (priorRange?.start && priorRange?.end) {
+        params.set('compareFrom', priorRange.start);
+        params.set('compareTo', priorRange.end);
+      }
+      const res = await api.get(`/bi/management-dashboard/export?${params.toString()}`, {
+        responseType: 'blob',
+      });
+      const disposition = res.headers?.['content-disposition'] || '';
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const filename = match?.[1] || `Management_Dashboard_Raw_${from || 'all'}_to_${to || 'all'}.xlsx`;
+      const blobUrl = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', filename);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(blobUrl);
+      toast.success('Raw data exported to Excel.');
+    } catch {
+      toast.error('Failed to export raw data.');
+    } finally {
+      setExporting(false);
+    }
+  }, [exporting, from, to, dma, priorRange]);
 
   const calcDelta = useCallback((curValue, prevValue) => {
     const parseCompareNum = (value) => {
@@ -518,6 +554,21 @@ export default function ManagementDashboard() {
               tooltip={`Days elapsed · ${dateRangeLabel || ''}`}
             />
           )}
+
+          <button
+            type="button"
+            onClick={handleExportRawData}
+            disabled={exporting || loading}
+            title="Download multi-sheet Excel with KPI Summary, Daily Series, and all raw source tables for the selected date range"
+            className={`flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[10px] font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+              dm
+                ? 'border-emerald-500/40 bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+            }`}
+          >
+            {exporting ? <Spinner size="sm" /> : <MdDownload className="h-3.5 w-3.5" />}
+            <span>{exporting ? 'Exporting…' : 'Export Raw'}</span>
+          </button>
         </BiFilterBarLayout>
         </div>
           }

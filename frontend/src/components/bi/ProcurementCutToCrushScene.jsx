@@ -749,7 +749,7 @@ function Canvas({
           <h2 className="m-0 flex items-center gap-[6px] text-[12px] font-bold leading-[15px] text-[#55675c]">
             <Clock size={13} color="#2f7d4a" />
             Avg. Yard Holding Time – Center Trucks
-            <InfoTip text={"Katchha Token at Yard to Gross weighment at mill gate\n(Center trucks only)\nVehicles = count of Purchy No."} align="left" />
+            <InfoTip text={"Katchha Token at Yard to Gross weighment at mill gate\n(Center trucks only)\nTrucks = unique CHALLAN with KTOKENDATETIME filled"} align="left" />
           </h2>
           <div className="flex items-baseline gap-[4px]">
             <span className="text-[28px] font-extrabold leading-[32px] text-[#12372a] tabular-nums">{avgCenterYardWait}</span>
@@ -801,7 +801,12 @@ function Canvas({
             (Centre Trucks + Gate Vehicles)
           </span>
           <InfoTip
-            text={"Row average of centre Yard Waiting (Hrs) and gate Katchha Token → Gross hours"}
+            title="Weighted average"
+            lines={[
+              "(Farmer vehicles at the gate × their average wait) + (unique challans with a Kachha Token at the yard × their average wait), divided by farmer vehicles + those challans.",
+              "Farmer wait: Katchha Token at Yard to Gross weighment at the mill gate.",
+              "Truck count: each CHALLAN once, only when KTOKENDATETIME is filled. That challan's wait is the average of its Yard Waiting (Hrs) values that are not negative.",
+            ]}
             align="center"
           />
         </h2>
