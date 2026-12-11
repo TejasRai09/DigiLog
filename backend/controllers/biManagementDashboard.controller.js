@@ -4,6 +4,7 @@ const { canAccessForm } = require('./form.controller');
 const { buildRows, n, nullableNum } = require('../utils/managementDashboardMeasures');
 const { buildManagementSeries } = require('../utils/managementDashboardSeries');
 const { computeDmrKpis } = require('../utils/dmrDailyMeasures');
+const { buildManagementExportWorkbook } = require('../services/managementDashboard/managementExportService');
 
 const FORM_KEY = 'bi_management_dashboard';
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -175,6 +176,201 @@ async function computeCentreOverruns(indentBound, purchaseDateBound) {
   return { overrunGatePct, overrunCenterPct, overrunCenterQty: nullableNum(overrunCenterQty) };
 }
 
+async function fetchManagementDashboardData(query, { includeFullCentreRows = false } = {}) {
+  const dma = Number(query?.dma) || 7;
+
+  // Global Union date bounds across DMR and all operational logbook/indent/purchase tables
+  const boundsTables = [
+    { table: 'dmr_daily', col: '`Date`' },
+    { table: 'ops_logbook', col: '`Date`' },
+    { table: 'ds_logbook', col: '`Date`' },
+    { table: 'rs_logbook', col: '`Date`' },
+    { table: 'ph_power', col: '`Date`' },
+    { table: 'ph_steam', col: '`Date`' },
+    { table: 'distillery_operations', col: '`Date`' },
+    { table: 'centre_indent_data', col: 'indent_date' },
+    { table: 'centre_purchase_data', col: 'purchase_date' },
+  ];
+  const boundsResults = await Promise.all(
+    boundsTables.map((t) =>
+      safeQuery(`SELECT MIN(${t.col}) AS minD, MAX(${t.col}) AS maxD FROM ${t.table} WHERE ${t.col} IS NOT NULL`),
+    ),
+  );
+  const allMins = boundsResults.map((r) => dateKey(r?.[0]?.minD)).filter(Boolean).sort();
+  const allMaxs = boundsResults.map((r) => dateKey(r?.[0]?.maxD)).filter(Boolean).sort();
+  const dataMin = allMins[0] || null;
+  const dataMax = allMaxs.length ? allMaxs[allMaxs.length - 1] : null;
+  const purchaseIdx = boundsTables.findIndex((t) => t.table === 'centre_purchase_data');
+  const purchaseMax = dateKey(boundsResults[purchaseIdx]?.[0]?.maxD) || null;
+
+  const queryForBound = { ...(query || {}) };
+  if ((!queryForBound.from || !ISO_DATE_RE.test(String(queryForBound.from))) && dataMin) {
+    queryForBound.from = dataMin;
+  }
+  if ((!queryForBound.to || !ISO_DATE_RE.test(String(queryForBound.to))) && dataMax) {
+    queryForBound.to = dataMax;
+  }
+  if (dataMin && queryForBound.from && queryForBound.from < dataMin) queryForBound.from = dataMin;
+  if (dataMax && queryForBound.to && queryForBound.to > dataMax) queryForBound.to = dataMax;
+
+  const dateBound = buildDateBound(queryForBound);
+  const indentBound = buildGenericDateBound('indent_date', queryForBound);
+  const purchaseBound = buildGenericDateBound('p.purchase_date', queryForBound);
+  const purchaseDateBound = buildGenericDateBound('purchase_date', queryForBound);
+
+  const indentSql = includeFullCentreRows
+    ? `SELECT * FROM centre_indent_data WHERE indent_date IS NOT NULL${indentBound.clause} ORDER BY indent_date ASC LIMIT ${BI_ROW_LIMIT}`
+    : `SELECT indent_date, indent_qty, category FROM centre_indent_data WHERE indent_date IS NOT NULL${indentBound.clause} LIMIT ${BI_ROW_LIMIT}`;
+  const purchaseSql = includeFullCentreRows
+    ? `SELECT * FROM centre_purchase_data WHERE purchase_date IS NOT NULL${purchaseDateBound.clause} ORDER BY purchase_date ASC LIMIT ${BI_ROW_LIMIT}`
+    : `SELECT purchase_date, purchase_qty, category FROM centre_purchase_data WHERE purchase_date IS NOT NULL${purchaseDateBound.clause} LIMIT ${BI_ROW_LIMIT}`;
+
+  const [
+    indentAgg,
+    purchaseAgg,
+    polAgg,
+    yardBalRow,
+    centreOverruns,
+    indentRaw,
+    purchaseRaw,
+    opsRaw,
+    dsRaw,
+    rsRaw,
+    powerRaw,
+    steamRaw,
+    distilleryRaw,
+    dmrRaw,
+  ] = await Promise.all([
+    safeQuery(
+      `SELECT SUM(indent_qty) AS total FROM centre_indent_data WHERE indent_date IS NOT NULL${indentBound.clause}`,
+      indentBound.params,
+    ),
+    safeQuery(
+      `SELECT SUM(p.purchase_qty) AS total FROM centre_purchase_data p
+       WHERE p.purchase_date IS NOT NULL${purchaseBound.clause}`,
+      purchaseBound.params,
+    ),
+    safeQuery(
+      `SELECT AVG(PJ_Pol) AS avgVal FROM ds_logbook WHERE \`Date\` IS NOT NULL${dateBound.clause}`,
+      dateBound.params,
+    ),
+    safeQuery(
+      `SELECT yard_bal FROM ops_logbook
+       WHERE yard_bal IS NOT NULL AND \`Date\` IS NOT NULL${dateBound.clause}
+         AND (Sampling_time LIKE '7-8%' OR Sampling_time LIKE '8-9%')
+       ORDER BY \`Date\` DESC, \`timestamp\` DESC LIMIT 1`,
+      dateBound.params,
+    ),
+    computeCentreOverruns(indentBound, purchaseDateBound),
+    safeQuery(indentSql, indentBound.params),
+    safeQuery(purchaseSql, purchaseDateBound.params),
+    safeQuery(
+      `SELECT * FROM ops_logbook WHERE \`Date\` IS NOT NULL${dateBound.clause}
+       ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
+      dateBound.params,
+    ),
+    safeQuery(
+      `SELECT * FROM ds_logbook WHERE \`Date\` IS NOT NULL${dateBound.clause}
+       ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
+      dateBound.params,
+    ),
+    safeQuery(
+      `SELECT * FROM rs_logbook WHERE \`Date\` IS NOT NULL${dateBound.clause}
+       ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
+      dateBound.params,
+    ),
+    safeQuery(
+      `SELECT * FROM ph_power WHERE \`Date\` IS NOT NULL${dateBound.clause}
+       ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
+      dateBound.params,
+    ),
+    safeQuery(
+      `SELECT * FROM ph_steam WHERE \`Date\` IS NOT NULL${dateBound.clause}
+       ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
+      dateBound.params,
+    ),
+    safeQuery(
+      `SELECT * FROM distillery_operations WHERE \`Date\` IS NOT NULL${dateBound.clause}
+       ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
+      dateBound.params,
+    ),
+    safeQuery(
+      `SELECT * FROM dmr_daily WHERE \`Date\` IS NOT NULL${dateBound.clause}
+       ORDER BY \`Date\` ASC LIMIT ${BI_ROW_LIMIT}`,
+      dateBound.params,
+    ),
+  ]);
+
+  const opsRows = dedupeLatestPerDate(opsRaw);
+  const dsRows = dedupeLatestPerDate(dsRaw);
+  const rsRows = dedupeLatestPerDate(rsRaw);
+  const powerRowsRaw = dedupeLatestPerDate(powerRaw);
+  const steamRowsRaw = dedupeLatestPerDate(steamRaw);
+  const powerRows = powerRowsRaw.map(mapPowerRow);
+  const steamRows = steamRowsRaw.map(mapSteamRow);
+  const distilleryRows = distilleryRaw || [];
+  const dmrRows = dmrRaw || [];
+  const dmrKpis = dmrRows.length ? computeDmrKpis(dmrRows) : null;
+  // Power BI "Days" card = Count of DMR_SS24[Date] (COUNTROWS of DMR in slicer).
+  const daysElapsed = dmrRows.filter((r) => dateKey(r.Date)).length;
+
+  const { series, rightVal7dma } = buildManagementSeries(
+    {
+      indentRows: indentRaw,
+      purchaseRows: purchaseRaw,
+      opsRows,
+      dsRows,
+      powerRows,
+      steamRows,
+      distilleryRows,
+      dmrRows,
+    },
+    queryForBound.from,
+    queryForBound.to,
+    dma,
+  );
+
+  const rows = buildRows({
+    caneIndent: nullableNum(indentAgg[0]?.total),
+    canePurchase: nullableNum(purchaseAgg[0]?.total),
+    yardBal: nullableNum(yardBalRow[0]?.yard_bal),
+    polInCane: nullableNum(polAgg[0]?.avgVal),
+    overrunGatePct: centreOverruns.overrunGatePct,
+    overrunCenterPct: centreOverruns.overrunCenterPct,
+    overrunCenterQty: centreOverruns.overrunCenterQty,
+    opsRows,
+    dsRows,
+    rsRows,
+    powerRows,
+    steamRows,
+    distilleryRows,
+    dmrRows,
+    dmrKpis,
+    series,
+    rightVal7dma,
+  });
+
+  return {
+    from: queryForBound.from || null,
+    to: queryForBound.to || null,
+    dma,
+    daysElapsed,
+    dateBounds: { min: dataMin, max: dataMax, from: dataMin, to: dataMax, purchaseMax },
+    rows,
+    rawTables: {
+      dmrRows,
+      opsRows,
+      dsRows,
+      rsRows,
+      powerRowsRaw,
+      steamRowsRaw,
+      distilleryRows,
+      indentRaw,
+      purchaseRaw,
+    },
+  };
+}
+
 async function getManagementDashboard(req, res) {
   try {
     const allowed = await canAccessForm(req.user, FORM_KEY);
@@ -182,189 +378,55 @@ async function getManagementDashboard(req, res) {
       return res.status(403).json({ message: 'Access denied to Management Dashboard.' });
     }
 
-    const dma = Number(req.query.dma) || 7;
-
-    // Global Union date bounds across DMR and all operational logbook/indent/purchase tables
-    const boundsTables = [
-      { table: 'dmr_daily', col: '`Date`' },
-      { table: 'ops_logbook', col: '`Date`' },
-      { table: 'ds_logbook', col: '`Date`' },
-      { table: 'rs_logbook', col: '`Date`' },
-      { table: 'ph_power', col: '`Date`' },
-      { table: 'ph_steam', col: '`Date`' },
-      { table: 'distillery_operations', col: '`Date`' },
-      { table: 'centre_indent_data', col: 'indent_date' },
-      { table: 'centre_purchase_data', col: 'purchase_date' },
-    ];
-    const boundsResults = await Promise.all(
-      boundsTables.map((t) =>
-        safeQuery(`SELECT MIN(${t.col}) AS minD, MAX(${t.col}) AS maxD FROM ${t.table} WHERE ${t.col} IS NOT NULL`),
-      ),
-    );
-    const allMins = boundsResults.map((r) => dateKey(r?.[0]?.minD)).filter(Boolean).sort();
-    const allMaxs = boundsResults.map((r) => dateKey(r?.[0]?.maxD)).filter(Boolean).sort();
-    const dataMin = allMins[0] || null;
-    const dataMax = allMaxs.length ? allMaxs[allMaxs.length - 1] : null;
-    const purchaseIdx = boundsTables.findIndex((t) => t.table === 'centre_purchase_data');
-    const purchaseMax = dateKey(boundsResults[purchaseIdx]?.[0]?.maxD) || null;
-
-    const queryForBound = { ...req.query };
-    if ((!queryForBound.from || !ISO_DATE_RE.test(String(queryForBound.from))) && dataMin) {
-      queryForBound.from = dataMin;
-    }
-    if ((!queryForBound.to || !ISO_DATE_RE.test(String(queryForBound.to))) && dataMax) {
-      queryForBound.to = dataMax;
-    }
-    if (dataMin && queryForBound.from && queryForBound.from < dataMin) queryForBound.from = dataMin;
-    if (dataMax && queryForBound.to && queryForBound.to > dataMax) queryForBound.to = dataMax;
-
-    const dateBound = buildDateBound(queryForBound);
-    const indentBound = buildGenericDateBound('indent_date', queryForBound);
-    const purchaseBound = buildGenericDateBound('p.purchase_date', queryForBound);
-    const purchaseDateBound = buildGenericDateBound('purchase_date', queryForBound);
-
-    const [
-      indentAgg,
-      purchaseAgg,
-      polAgg,
-      yardBalRow,
-      centreOverruns,
-      indentRaw,
-      purchaseRaw,
-      opsRaw,
-      dsRaw,
-      rsRaw,
-      powerRaw,
-      steamRaw,
-      distilleryRaw,
-      dmrRaw,
-    ] = await Promise.all([
-      safeQuery(
-        `SELECT SUM(indent_qty) AS total FROM centre_indent_data WHERE indent_date IS NOT NULL${indentBound.clause}`,
-        indentBound.params,
-      ),
-      safeQuery(
-        `SELECT SUM(p.purchase_qty) AS total FROM centre_purchase_data p
-         WHERE p.purchase_date IS NOT NULL${purchaseBound.clause}`,
-        purchaseBound.params,
-      ),
-      safeQuery(
-        `SELECT AVG(PJ_Pol) AS avgVal FROM ds_logbook WHERE \`Date\` IS NOT NULL${dateBound.clause}`,
-        dateBound.params,
-      ),
-      safeQuery(
-        `SELECT yard_bal FROM ops_logbook
-         WHERE yard_bal IS NOT NULL AND \`Date\` IS NOT NULL${dateBound.clause}
-           AND (Sampling_time LIKE '7-8%' OR Sampling_time LIKE '8-9%')
-         ORDER BY \`Date\` DESC, \`timestamp\` DESC LIMIT 1`,
-        dateBound.params,
-      ),
-      computeCentreOverruns(indentBound, purchaseDateBound),
-      safeQuery(
-        `SELECT indent_date, indent_qty, category FROM centre_indent_data
-         WHERE indent_date IS NOT NULL${indentBound.clause} LIMIT ${BI_ROW_LIMIT}`,
-        indentBound.params,
-      ),
-      safeQuery(
-        `SELECT purchase_date, purchase_qty, category FROM centre_purchase_data
-         WHERE purchase_date IS NOT NULL${purchaseDateBound.clause} LIMIT ${BI_ROW_LIMIT}`,
-        purchaseDateBound.params,
-      ),
-      safeQuery(
-        `SELECT * FROM ops_logbook WHERE \`Date\` IS NOT NULL${dateBound.clause}
-         ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
-        dateBound.params,
-      ),
-      safeQuery(
-        `SELECT * FROM ds_logbook WHERE \`Date\` IS NOT NULL${dateBound.clause}
-         ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
-        dateBound.params,
-      ),
-      safeQuery(
-        `SELECT * FROM rs_logbook WHERE \`Date\` IS NOT NULL${dateBound.clause}
-         ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
-        dateBound.params,
-      ),
-      safeQuery(
-        `SELECT * FROM ph_power WHERE \`Date\` IS NOT NULL${dateBound.clause}
-         ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
-        dateBound.params,
-      ),
-      safeQuery(
-        `SELECT * FROM ph_steam WHERE \`Date\` IS NOT NULL${dateBound.clause}
-         ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
-        dateBound.params,
-      ),
-      safeQuery(
-        `SELECT * FROM distillery_operations WHERE \`Date\` IS NOT NULL${dateBound.clause}
-         ORDER BY \`Date\` ASC, \`timestamp\` ASC LIMIT ${BI_ROW_LIMIT}`,
-        dateBound.params,
-      ),
-      safeQuery(
-        `SELECT * FROM dmr_daily WHERE \`Date\` IS NOT NULL${dateBound.clause}
-         ORDER BY \`Date\` ASC LIMIT ${BI_ROW_LIMIT}`,
-        dateBound.params,
-      ),
-    ]);
-
-    const opsRows = dedupeLatestPerDate(opsRaw);
-    const dsRows = dedupeLatestPerDate(dsRaw);
-    const rsRows = dedupeLatestPerDate(rsRaw);
-    const powerRows = dedupeLatestPerDate(powerRaw).map(mapPowerRow);
-    const steamRows = dedupeLatestPerDate(steamRaw).map(mapSteamRow);
-    const distilleryRows = distilleryRaw || [];
-    const dmrRows = dmrRaw || [];
-    const dmrKpis = dmrRows.length ? computeDmrKpis(dmrRows) : null;
-    // Power BI "Days" card = Count of DMR_SS24[Date] (COUNTROWS of DMR in slicer).
-    const daysElapsed = dmrRows.filter((r) => dateKey(r.Date)).length;
-
-    const { series, rightVal7dma } = buildManagementSeries(
-      {
-        indentRows: indentRaw,
-        purchaseRows: purchaseRaw,
-        opsRows,
-        dsRows,
-        powerRows,
-        steamRows,
-        distilleryRows,
-        dmrRows,
-      },
-      queryForBound.from,
-      queryForBound.to,
-      dma,
-    );
-
-    const rows = buildRows({
-      caneIndent: nullableNum(indentAgg[0]?.total),
-      canePurchase: nullableNum(purchaseAgg[0]?.total),
-      yardBal: nullableNum(yardBalRow[0]?.yard_bal),
-      polInCane: nullableNum(polAgg[0]?.avgVal),
-      overrunGatePct: centreOverruns.overrunGatePct,
-      overrunCenterPct: centreOverruns.overrunCenterPct,
-      overrunCenterQty: centreOverruns.overrunCenterQty,
-      opsRows,
-      dsRows,
-      rsRows,
-      powerRows,
-      steamRows,
-      distilleryRows,
-      dmrRows,
-      dmrKpis,
-      series,
-      rightVal7dma,
-    });
-
+    const data = await fetchManagementDashboardData(req.query);
     return res.json({
-      from: queryForBound.from || null,
-      to: queryForBound.to || null,
-      dma,
-      daysElapsed,
-      dateBounds: { min: dataMin, max: dataMax, from: dataMin, to: dataMax, purchaseMax },
-      rows,
+      from: data.from,
+      to: data.to,
+      dma: data.dma,
+      daysElapsed: data.daysElapsed,
+      dateBounds: data.dateBounds,
+      rows: data.rows,
     });
   } catch (err) {
     return sendServerError(res, 'BI management-dashboard error:', err, MSG.LOAD);
   }
 }
 
-module.exports = { getManagementDashboard };
+async function exportManagementDashboard(req, res) {
+  try {
+    const allowed = await canAccessForm(req.user, FORM_KEY);
+    if (!allowed) {
+      return res.status(403).json({ message: 'Access denied to Management Dashboard.' });
+    }
+
+    const current = await fetchManagementDashboardData(req.query, { includeFullCentreRows: true });
+
+    let compare = null;
+    const compareFrom = typeof req.query.compareFrom === 'string' && ISO_DATE_RE.test(req.query.compareFrom)
+      ? req.query.compareFrom
+      : null;
+    const compareTo = typeof req.query.compareTo === 'string' && ISO_DATE_RE.test(req.query.compareTo)
+      ? req.query.compareTo
+      : null;
+    if (compareFrom && compareTo && compareFrom <= compareTo) {
+      compare = await fetchManagementDashboardData(
+        { from: compareFrom, to: compareTo, dma: req.query.dma },
+        { includeFullCentreRows: false },
+      );
+    }
+
+    const workbook = await buildManagementExportWorkbook({ current, compare, user: req.user });
+    const safeFrom = current.from || 'all';
+    const safeTo = current.to || 'all';
+    const filename = `Management_Dashboard_Raw_${safeFrom}_to_${safeTo}.xlsx`;
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    await workbook.xlsx.write(res);
+    return res.end();
+  } catch (err) {
+    return sendServerError(res, 'BI management-dashboard export error:', err, MSG.LOAD);
+  }
+}
+
+module.exports = { getManagementDashboard, exportManagementDashboard };
