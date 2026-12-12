@@ -21,13 +21,13 @@ function dateFilters(from, to) {
 
   if (from) {
     indentWhere.push('indent_date >= ?');
-    purchaseWhere.push('purchase_date >= ?');
+    purchaseWhere.push('COALESCE(indent_date, purchase_date) >= ?');
     indentParams.push(from);
     purchaseParams.push(from);
   }
   if (to) {
     indentWhere.push('indent_date <= ?');
-    purchaseWhere.push('purchase_date <= ?');
+    purchaseWhere.push('COALESCE(indent_date, purchase_date) <= ?');
     indentParams.push(to);
     purchaseParams.push(to);
   }
@@ -41,25 +41,25 @@ async function sumWindow(from, to) {
   const purchaseWhereSql = purchaseWhere.length ? `WHERE ${purchaseWhere.join(' AND ')}` : '';
 
   const [indentRows] = await pool.query(
-    `SELECT center_name, SUM(indent_qty) AS indent_qty
+    `SELECT center_name, SUM(indent_qty) AS indent_qty, SUM(no_of_purchy) AS indent_purchy
      FROM centre_indent_data
      ${indentWhereSql}
      GROUP BY center_name`,
     indentParams,
   );
   const [purchaseRows] = await pool.query(
-    `SELECT center_name, SUM(purchase_qty) AS purchase_qty
+    `SELECT center_name, SUM(purchase_qty) AS purchase_qty, SUM(no_of_purchy) AS purchase_purchy
      FROM centre_purchase_data
      ${purchaseWhereSql}
      GROUP BY center_name`,
     purchaseParams,
   );
   const [[indentTotalRow]] = await pool.query(
-    `SELECT SUM(indent_qty) AS total FROM centre_indent_data ${indentWhereSql}`,
+    `SELECT SUM(indent_qty) AS total, SUM(no_of_purchy) AS total_purchy FROM centre_indent_data ${indentWhereSql}`,
     indentParams,
   );
   const [[purchaseTotalRow]] = await pool.query(
-    `SELECT SUM(purchase_qty) AS total FROM centre_purchase_data ${purchaseWhereSql}`,
+    `SELECT SUM(purchase_qty) AS total, SUM(no_of_purchy) AS total_purchy FROM centre_purchase_data ${purchaseWhereSql}`,
     purchaseParams,
   );
 
@@ -68,6 +68,8 @@ async function sumWindow(from, to) {
     purchaseRows,
     indentTotal: parseFloat(indentTotalRow?.total) || 0,
     purchaseTotal: parseFloat(purchaseTotalRow?.total) || 0,
+    indentPurchyTotal: parseFloat(indentTotalRow?.total_purchy) || 0,
+    purchasePurchyTotal: parseFloat(purchaseTotalRow?.total_purchy) || 0,
   };
 }
 
@@ -99,9 +101,9 @@ const getCentreMaturityBiData = async (req, res) => {
        ) t`,
     );
     const [[purchaseBound]] = await pool.query(
-      `SELECT MAX(purchase_date) AS purchaseMax
+      `SELECT MAX(COALESCE(indent_date, purchase_date)) AS purchaseMax
        FROM centre_purchase_data
-       WHERE purchase_date IS NOT NULL`,
+       WHERE indent_date IS NOT NULL OR purchase_date IS NOT NULL`,
     );
     const metaPayload = {
       availableSeasons: seasonsRes.map((s) => s.season_label),
@@ -123,6 +125,7 @@ const getCentreMaturityBiData = async (req, res) => {
           indentQty: { value: '0', change: null, variance: null, isUp: true },
           purchaseQty: { value: '0', change: null, variance: null, isUp: true },
           maturity: { value: 0, variance: null, change: null, isUp: true },
+          purchyMaturity: { value: 0, variance: null, change: null, isUp: true, indentPurchy: 0, purchasePurchy: 0 },
         },
         ...metaPayload,
       });
@@ -132,31 +135,45 @@ const getCentreMaturityBiData = async (req, res) => {
 
     const purchaseMap = new Map();
     current.purchaseRows.forEach((r) => {
-      purchaseMap.set(r.center_name, parseFloat(r.purchase_qty) || 0);
+      purchaseMap.set(r.center_name, {
+        qty: parseFloat(r.purchase_qty) || 0,
+        purchy: parseFloat(r.purchase_purchy) || 0,
+      });
     });
 
     const combinedCenters = current.indentRows.map((r) => {
       const indentQty = parseFloat(r.indent_qty) || 0;
-      const purchaseQty = purchaseMap.get(r.center_name) || 0;
-      const maturity = indentQty > 0 ? purchaseQty / indentQty : 0;
+      const indentPurchy = parseFloat(r.indent_purchy) || 0;
+      const pur = purchaseMap.get(r.center_name) || { qty: 0, purchy: 0 };
+      const maturity = indentQty > 0 ? pur.qty / indentQty : 0;
+      const purchyMaturity = indentPurchy > 0 ? pur.purchy / indentPurchy : 0;
       return {
         center: r.center_name,
         indent: Math.round(indentQty),
-        purchase: Math.round(purchaseQty),
+        purchase: Math.round(pur.qty),
         maturity: parseFloat(maturity.toFixed(4)),
+        indentPurchy: Math.round(indentPurchy),
+        purchasePurchy: Math.round(pur.purchy),
+        purchyMaturity: parseFloat(purchyMaturity.toFixed(4)),
       };
     });
     combinedCenters.sort((a, b) => b.maturity - a.maturity || a.center.localeCompare(b.center));
 
     const currIndentVal = current.indentTotal;
     const currPurchaseVal = current.purchaseTotal;
+    const currIndentPurchyVal = current.indentPurchyTotal;
+    const currPurchasePurchyVal = current.purchasePurchyTotal;
 
     let prevIndentVal = 0;
     let prevPurchaseVal = 0;
+    let prevIndentPurchyVal = 0;
+    let prevPurchasePurchyVal = 0;
     if (pyFrom && pyTo) {
       const prior = await sumWindow(pyFrom, pyTo);
       prevIndentVal = prior.indentTotal;
       prevPurchaseVal = prior.purchaseTotal;
+      prevIndentPurchyVal = prior.indentPurchyTotal;
+      prevPurchasePurchyVal = prior.purchasePurchyTotal;
     }
 
     const hasCompare = Boolean(pyFrom && pyTo) && (prevIndentVal > 0 || prevPurchaseVal > 0);
@@ -169,6 +186,11 @@ const getCentreMaturityBiData = async (req, res) => {
     const compMaturity = prevIndentVal > 0 ? (prevPurchaseVal / prevIndentVal) * 100 : 0;
     const maturityVariance = hasCompare ? baseMaturity - compMaturity : 0;
     const maturityChangePct = compMaturity > 0 ? (maturityVariance / compMaturity) * 100 : 0;
+
+    const basePurchyMaturity = currIndentPurchyVal > 0 ? (currPurchasePurchyVal / currIndentPurchyVal) * 100 : 0;
+    const compPurchyMaturity = prevIndentPurchyVal > 0 ? (prevPurchasePurchyVal / prevIndentPurchyVal) * 100 : 0;
+    const purchyMaturityVariance = hasCompare ? basePurchyMaturity - compPurchyMaturity : 0;
+    const purchyMaturityChangePct = compPurchyMaturity > 0 ? (purchyMaturityVariance / compPurchyMaturity) * 100 : 0;
 
     const displayCompare = compareLabel || (pyFrom && pyTo ? `${pyFrom} – ${pyTo}` : '');
 
@@ -196,6 +218,14 @@ const getCentreMaturityBiData = async (req, res) => {
           variance: hasCompare ? parseFloat(maturityVariance.toFixed(2)) : null,
           change: hasCompare && compMaturity > 0 ? parseFloat(maturityChangePct.toFixed(2)) : null,
           isUp: maturityChangePct >= 0,
+        },
+        purchyMaturity: {
+          value: parseFloat(basePurchyMaturity.toFixed(2)),
+          variance: hasCompare ? parseFloat(purchyMaturityVariance.toFixed(2)) : null,
+          change: hasCompare && compPurchyMaturity > 0 ? parseFloat(purchyMaturityChangePct.toFixed(2)) : null,
+          isUp: purchyMaturityChangePct >= 0,
+          indentPurchy: Math.round(currIndentPurchyVal),
+          purchasePurchy: Math.round(currPurchasePurchyVal),
         },
       },
       ...metaPayload,

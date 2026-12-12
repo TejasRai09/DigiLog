@@ -224,6 +224,19 @@ const CENTER_FIELDS = [
   field('Center Holding (Hrs)', 'Center Holding (Hrs)', {
     gap: 'C-A', sql: 'NULL', type: 'num', width: 22, calc: true, formulaFrom: 'WaitingTimeCnt (Min)',
   }),
+  field('Vehicle Holding (Hrs)', 'Vehicle Holding (Hrs)', {
+    gap: 'B-A',
+    sql: `CASE
+      WHEN vehicle_arrival_center IS NOT NULL
+        AND gross_weighment_centre IS NOT NULL
+        AND TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gross_weighment_centre) >= 0
+      THEN TIMESTAMPDIFF(MINUTE, vehicle_arrival_center, gross_weighment_centre) / 60.0
+      ELSE NULL
+    END`,
+    type: 'num',
+    width: 22,
+    calc: true,
+  }),
   field('Truck Transit (Hrs)', 'Truck Transit (Hrs)', {
     gap: 'F-C', sql: 'truck_transit_time', type: 'num', width: 20, calc: true,
   }),
@@ -828,6 +841,7 @@ const LOGISTICS_RECORD_KEYS = {
     'Gross Weighment @ Centre (Grower) (Date/Time)',
     'Tare Weighment @ Centre (Grower) (Date/Time) (6)',
     'M_TokenDate_Time',
+    'Vehicle Holding (Hrs)',
   ],
   'truck-transit': [
     'C.Code',
@@ -844,6 +858,7 @@ const LOGISTICS_RECORD_KEYS = {
     'KTOKENDATETIME',
     'TT_GRODATETIME',
     'TT_DATE',
+    'Truck Transit (Hrs)',
   ],
   'truck-holding': [
     'C.Code',
@@ -858,6 +873,23 @@ const LOGISTICS_RECORD_KEYS = {
     'KTOKENDATETIME',
     'TT_GRODATETIME',
     'TT_DATE',
+    'Truck Holding for KPI (Hrs)',
+  ],
+};
+
+const LOGISTICS_CALC_USED_KEYS = {
+  'vehicle-holding2': [
+    'M_TokenDate_Time',
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
+  ],
+  'truck-transit': [
+    'CH_DEP_DATE',
+    'KTOKENDATETIME',
+  ],
+  'truck-holding': [
+    'CHALLAN',
+    'CH_DEP_DATE',
+    'Gross Weighment @ Centre (Grower) (Date/Time)',
   ],
 };
 
@@ -1047,7 +1079,7 @@ async function streamLogisticsRecordsWorkbook(res, {
     tabLabel: sheetName,
     centerName: center,
     dataSource,
-    usedKeys: new Set(keys),
+    usedKeys: new Set(LOGISTICS_CALC_USED_KEYS[tabId] || []),
   });
   await workbook.commit();
   return filename;
