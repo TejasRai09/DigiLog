@@ -15,9 +15,23 @@ const UPLOADS_ROOT = path.resolve(__dirname, '../uploads/monday-review');
 
 function resolvePythonBin() {
   if (process.env.PYTHON_BIN) return process.env.PYTHON_BIN;
-  const localPy = 'C:\\Users\\vivek.kumar\\AppData\\Local\\Python\\bin\\python.exe';
-  if (fs.existsSync(localPy)) return localPy;
-  return 'python';
+  const candidates = process.platform === 'win32'
+    ? [
+        path.resolve(__dirname, '../monday-review/.venv/Scripts/python.exe'),
+        path.resolve(__dirname, '../.venv/Scripts/python.exe'),
+        'C:\\Users\\vivek.kumar\\AppData\\Local\\Python\\bin\\python.exe',
+      ]
+    : [
+        path.resolve(__dirname, '../monday-review/.venv/bin/python3'),
+        path.resolve(__dirname, '../.venv/bin/python3'),
+        path.resolve(__dirname, '../venv/bin/python3'),
+        '/usr/bin/python3',
+        '/usr/local/bin/python3',
+      ];
+  for (const bin of candidates) {
+    if (fs.existsSync(bin)) return bin;
+  }
+  return process.platform === 'win32' ? 'python' : 'python3';
 }
 
 function validateDates(startDate, endDate) {
