@@ -1,10 +1,11 @@
 /**
- * Fill Monday Review template slides 1–10 (Zuari design preserved).
- * DigiLog MySQL; prefer 28 Nov–04 Dec 2026, else previous season / latest week.
- * Missing values → N/A in tables (charts use 0 where refreshed).
+ * Fill Monday Review template slides 1–95 (Zuari design preserved).
+ * DigiLog MySQL; fixed week 28 Nov–04 Dec 2026 (no season fallback).
+ * Missing DigiLog values → empty (wipe template numbers; never invent).
+ * Optional: backend/manual/manual_overrides.json (human) merged after DigiLog.
  *
  * Run: npm run spe:monday-slides
- * Out: backend/exports/Monday_Review_Slides_1_10.pptx
+ * Out: backend/exports/Monday_Review_Slides_1_95.pptx
  */
 const fs = require('fs');
 const path = require('path');
@@ -12,10 +13,13 @@ const { spawnSync } = require('child_process');
 const mysql = require('mysql2/promise');
 
 const {
-  resolveSpeSeasonWindows,
+  buildPreferredWindows,
   computeSpeWindowMetrics,
   buildSpeGrid,
 } = require('../utils/speSlide3Measures');
+
+/** Fixed review week — do not fall back to other seasons. */
+const FIXED_WEEK_END = '2026-12-04';
 const {
   computeLossWindow,
   buildLossDailySeries,
@@ -135,17 +139,30 @@ function polBalance(dmrRows) {
 }
 
 function flowLabels(bal) {
-  const p = (v) => (v == null ? 'N/A' : `${v}`);
+  const p = (v) => (v == null ? '' : `${v}`);
   const share = (part, whole) => {
     const v = pctOf(part, whole);
-    return v == null ? 'N/A' : `${v} %`;
+    return v == null ? '' : `${v} %`;
   };
   const cane = bal.polInCane;
+  // If core pol missing, leave flow boxes empty (do not keep template text)
+  if (cane == null) {
+    return {
+      polInCane: '',
+      bagasse: '',
+      mixJuice: '',
+      clearJuice: '',
+      fCake: '',
+      sugar: '',
+      molasses: '',
+      unLoss: '',
+    };
+  }
   return {
     polInCane: `  Pol in Cane (${p(cane)} %) |                   100 %`,
     bagasse: `  Bagasse (${p(bal.polInBagasse)}%) |              ${share(bal.polInBagasse, cane)}`,
     mixJuice: `Mix Juice (${p(bal.polInMixedJuice)} %) |              ${share(bal.polInMixedJuice, cane)}`,
-    clearJuice: `Clear Juice (N/A) | N/A`,
+    clearJuice: `Clear Juice () | `,
     fCake: `    F.Cake (${p(bal.polInFilterCake)} %) |             ${share(bal.polInFilterCake, cane)}`,
     sugar: `Sugar (${p(bal.polInSugar)}%) | ${share(bal.polInSugar, cane)}`,
     molasses: `Molasses (${p(bal.polInFinalMolasses)} %) | ${share(bal.polInFinalMolasses, cane)}`,
@@ -264,9 +281,59 @@ function fmtH(v) {
 }
 
 function subline(lw, td, unit = '') {
-  const a = lw == null ? 'N/A' : `${lw}${unit}`;
-  const b = td == null ? 'N/A' : `${td}${unit}`;
+  if (lw == null && td == null) return '';
+  const a = lw == null ? '' : `${lw}${unit}`;
+  const b = td == null ? '' : `${td}${unit}`;
   return `Last week: ${a} · till date ${b}`;
+}
+
+/** Deep-merge manual overrides: non-null / non-empty override wins. */
+function mergeOverrides(base, override) {
+  if (override == null || typeof override !== 'object' || Array.isArray(override)) {
+    return base;
+  }
+  const out = Array.isArray(base) ? [...base] : { ...(base || {}) };
+  for (const [k, v] of Object.entries(override)) {
+    if (v === null || v === '') continue;
+    if (v && typeof v === 'object' && !Array.isArray(v) && typeof out[k] === 'object' && out[k] && !Array.isArray(out[k])) {
+      out[k] = mergeOverrides(out[k], v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function collectNullPaths(obj, prefix = '', out = []) {
+  if (obj == null) {
+    out.push({ path: prefix || '(root)', reason: 'missing DigiLog value — needs manual override or leave blank' });
+    return out;
+  }
+  if (typeof obj !== 'object') return out;
+  if (Array.isArray(obj)) {
+    obj.forEach((v, i) => collectNullPaths(v, `${prefix}[${i}]`, out));
+    return out;
+  }
+  for (const [k, v] of Object.entries(obj)) {
+    const p = prefix ? `${prefix}.${k}` : k;
+    if (v == null || v === '') out.push({ path: p, reason: 'null/empty after DigiLog extract' });
+    else if (typeof v === 'object') collectNullPaths(v, p, out);
+  }
+  return out;
+}
+
+async function writeManualChecklist(xlsxPath, rows, meta) {
+  const ExcelJS = require('exceljs');
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Manual checklist');
+  ws.addRow(['Monday Review — fields still empty after DigiLog extract']);
+  ws.addRow([`Season: ${meta.seasonUsed}`, `CW: ${meta.cw}`, `Generated: ${new Date().toISOString()}`]);
+  ws.addRow([]);
+  ws.addRow(['Path', 'Action']);
+  for (const r of rows) ws.addRow([r.path, r.reason]);
+  ws.getColumn(1).width = 48;
+  ws.getColumn(2).width = 56;
+  await wb.xlsx.writeFile(xlsxPath);
 }
 
 (async () => {
@@ -284,39 +351,69 @@ function subline(lw, td, unit = '') {
   const [[meta]] = await conn.query('SELECT DATABASE() AS db, @@hostname AS host');
   console.log('DB', meta.db, 'host', meta.host, 'uri', maskUri(env.DATABASE_URL));
 
-  async function hasCrush(from, to) {
-    const [[dmr]] = await conn.query(
-      `SELECT COUNT(*) AS c,
-        COALESCE(SUM(COALESCE(\`CANE CRUSHED [DS]\`,0)+COALESCE(\`CANE CRUSHED [REF]\`,0)),0) AS crush
-       FROM dmr_daily WHERE \`Date\` BETWEEN ? AND ?`,
-      [from, to]
-    );
-    return Number(dmr.c) > 0 && Number(dmr.crush) > 0;
+  const windows = buildPreferredWindows(FIXED_WEEK_END);
+  const seasonUsed = 'SS26-27 (fixed PPT week)';
+  const fallback = 'none';
+
+  // Hard-assert fixed review windows (reject any drift / fallback)
+  const expected = {
+    cw: { from: '2026-11-28', to: '2026-12-04' },
+    lw: { from: '2026-11-21', to: '2026-11-27' },
+    td: { from: '2026-11-01', to: '2026-12-04' },
+  };
+  for (const key of ['cw', 'lw', 'td']) {
+    if (windows[key].from !== expected[key].from || windows[key].to !== expected[key].to) {
+      console.error('Window mismatch', key, windows[key], 'expected', expected[key]);
+      process.exit(1);
+    }
   }
-  async function latestCrushDate() {
-    const [[r]] = await conn.query(
-      `SELECT MAX(\`Date\`) AS d FROM dmr_daily
-       WHERE COALESCE(\`CANE CRUSHED [DS]\`,0)+COALESCE(\`CANE CRUSHED [REF]\`,0) > 0`
-    );
-    return r?.d ? String(r.d).slice(0, 10) : null;
+  console.log('Season used:', seasonUsed, '(no fallback)');
+  console.log('CW', windows.cw, 'LW', windows.lw, 'TD', windows.td);
+
+  function addDaysIsoLocal(iso, days) {
+    const d = new Date(`${iso}T00:00:00`);
+    d.setDate(d.getDate() + days);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
   }
 
-  const resolved = await resolveSpeSeasonWindows({
-    preferredWeekEnd: '2026-12-04',
-    hasCrush,
-    latestCrushDate,
-  });
-  const { windows, seasonUsed, fallback } = resolved;
-  console.log('Season used:', seasonUsed);
-  console.log('CW', windows.cw, 'LW', windows.lw, 'TD', windows.td);
+  // Slide 2 month windows inside the fixed season (bounded by CW end)
+  const cmWin = {
+    from: `${windows.cw.to.slice(0, 7)}-01`,
+    to: windows.cw.to,
+  }; // Dec 2026-12-01 → 2026-12-04
+  const lmTo = addDaysIsoLocal(cmWin.from, -1);
+  const lmWin = {
+    from: `${lmTo.slice(0, 7)}-01`,
+    to: lmTo,
+  }; // Nov 2026-11-01 → 2026-11-30
 
   async function metricsFor(win) {
     const dmrRows = await fetchDmr(conn, win.from, win.to);
     const powerRows = await fetchRange(conn, 'ph_power', win.from, win.to);
     const steamRows = await fetchRange(conn, 'ph_steam', win.from, win.to);
     const distilleryRows = await fetchRange(conn, 'distillery_operations', win.from, win.to);
+    // Guard: every fetched row Date must lie inside [from, to]
+    for (const [label, rows] of [
+      ['dmr', dmrRows],
+      ['ph_power', powerRows],
+      ['ph_steam', steamRows],
+      ['distillery', distilleryRows],
+    ]) {
+      for (const r of rows) {
+        const d = String(r.Date || '').slice(0, 10);
+        if (d && (d < win.from || d > win.to)) {
+          console.error(`Date leak in ${label}: ${d} outside ${win.from}→${win.to}`);
+          process.exit(1);
+        }
+      }
+    }
     return {
       dmrRows,
+      powerRows,
+      distilleryRows,
       spe: computeSpeWindowMetrics({
         dmrRows,
         powerRows,
@@ -334,6 +431,21 @@ function subline(lw, td, unit = '') {
   const cwM = await metricsFor(windows.cw);
   const lwM = await metricsFor(windows.lw);
   const tdM = await metricsFor(windows.td);
+  const cmM = await metricsFor(cmWin);
+  const lmM = await metricsFor(lmWin);
+
+  console.log('Date-range coverage (row counts):');
+  for (const [name, win, m] of [
+    ['CW', windows.cw, cwM],
+    ['LW', windows.lw, lwM],
+    ['TD', windows.td, tdM],
+    ['CM', cmWin, cmM],
+    ['LM', lmWin, lmM],
+  ]) {
+    console.log(
+      `  ${name} ${win.from}→${win.to} | dmr=${m.dmrRows.length} power=${m.powerRows.length} dist=${m.distilleryRows.length}`
+    );
+  }
   const grid = buildSpeGrid({ cw: cwM.spe, lw: lwM.spe, td: tdM.spe }).map((r) => ({
     ...r,
     cw: display(r.cw),
@@ -346,16 +458,44 @@ function subline(lw, td, unit = '') {
     label: formatTrendLabel(d.date),
   }));
 
-  // Slide 2 — DigiLog has no budget master; missing cells → N/A
+  // Slide 2 — CM/LM/YTD all from fixed-season windows (budgets stay null → blank)
   const slide2 = {
     production: {
-      sugar: { cmBudget: null, cmActual: display(tdM.spe.sugarLq), lmBudget: null, lmActual: display(null), ytdBudget: null, ytdActual: display(tdM.spe.sugarLq) },
-      power: { cmBudget: null, cmActual: display(tdM.spe.powerGenLu), lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: display(tdM.spe.powerGenLu) },
-      ethanol: { cmBudget: null, cmActual: display(tdM.spe.ethanolLl), lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: display(tdM.spe.ethanolLl) },
+      sugar: {
+        cmBudget: null,
+        cmActual: display(cmM.spe.sugarLq),
+        lmBudget: null,
+        lmActual: display(lmM.spe.sugarLq),
+        ytdBudget: null,
+        ytdActual: display(tdM.spe.sugarLq),
+      },
+      power: {
+        cmBudget: null,
+        cmActual: display(cmM.spe.powerGenLu),
+        lmBudget: null,
+        lmActual: display(lmM.spe.powerGenLu),
+        ytdBudget: null,
+        ytdActual: display(tdM.spe.powerGenLu),
+      },
+      ethanol: {
+        cmBudget: null,
+        cmActual: display(cmM.spe.ethanolLl),
+        lmBudget: null,
+        lmActual: display(lmM.spe.ethanolLl),
+        ytdBudget: null,
+        ytdActual: display(tdM.spe.ethanolLl),
+      },
     },
     sales: {
       sugar: { cmBudget: null, cmActual: null, lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: null },
-      power: { cmBudget: null, cmActual: display(tdM.spe.powerExportLu), lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: display(tdM.spe.powerExportLu) },
+      power: {
+        cmBudget: null,
+        cmActual: display(cmM.spe.powerExportLu),
+        lmBudget: null,
+        lmActual: display(lmM.spe.powerExportLu),
+        ytdBudget: null,
+        ytdActual: display(tdM.spe.powerExportLu),
+      },
       ethanol: { cmBudget: null, cmActual: null, lmBudget: null, lmActual: null, ytdBudget: null, ytdActual: null },
     },
   };
@@ -461,10 +601,7 @@ function subline(lw, td, unit = '') {
       },
       polInCaneDay: {
         value: fmtPct(polDay),
-        sub:
-          polDayLy == null
-            ? 'Last season, same crop day: N/A'
-            : `Last season, same crop day: ${polDayLy}%`,
+        sub: polDayLy == null ? '' : `Last season, same crop day: ${polDayLy}%`,
       },
       holdCentre: {
         value: fmtH(caneCw.holdCentre),
@@ -496,52 +633,103 @@ function subline(lw, td, unit = '') {
     },
   };
 
+  // Shared DigiLog blocks for later bands (slides clear template numbers; fillers use these when wired)
+  payload.shared = {
+    spe: { cw: cwM.spe, lw: lwM.spe, td: tdM.spe, cm: cmM.spe, lm: lmM.spe },
+    pol: { cw: cwM.pol, lw: lwM.pol, td: tdM.pol },
+    loss: { cw: cwM.loss, lw: lwM.loss, td: tdM.loss },
+    cane: { cw: caneCw, lw: caneLw, td: caneTd },
+    dailyLoss: daily,
+    grid,
+    monthWindows: { cm: cmWin, lm: lmWin },
+  };
+
+  // LY compare only (slide 10 subtitle) — explicitly prior-year same calendar day
+  payload.datePolicy = {
+    fixedWeekEnd: FIXED_WEEK_END,
+    windows,
+    monthWindows: { cm: cmWin, lm: lmWin },
+    allowedOutsideWindows: ['slide10.polInCaneDay.sub → dmr_daily on cw.to − 1 year (last-season compare)'],
+  };
+
+  // Placeholder slide keys 11–95 so checklist / overrides have stable paths
+  for (let i = 11; i <= 95; i += 1) {
+    const key = `slide${i}`;
+    if (payload[key] == null) payload[key] = {};
+  }
+
   await conn.query('ROLLBACK');
   await conn.end();
 
   const exportsDir = path.join(root, 'exports');
   fs.mkdirSync(exportsDir, { recursive: true });
+
+  const manualPath = path.join(root, 'manual', 'manual_overrides.json');
+  let merged = payload;
+  if (fs.existsSync(manualPath)) {
+    try {
+      const manual = JSON.parse(fs.readFileSync(manualPath, 'utf8'));
+      merged = mergeOverrides(payload, manual);
+      console.log('Merged manual overrides from', manualPath);
+    } catch (e) {
+      console.warn('manual_overrides.json ignored:', e.message);
+    }
+  }
+
   const jsonPath = path.join(exportsDir, 'monday-slides-data.json');
-  fs.writeFileSync(jsonPath, JSON.stringify(payload, null, 2));
+  fs.writeFileSync(jsonPath, JSON.stringify(merged, null, 2));
   console.log('Wrote', jsonPath);
+
+  const nullRows = collectNullPaths(merged).filter((r) => {
+    // Focus checklist on slide KPI paths + known human buckets (skip huge shared object internals noise a bit)
+    return (
+      r.path.startsWith('slide') ||
+      r.path.includes('Budget') ||
+      r.path.includes('gola') ||
+      r.path.includes('kumbhi') ||
+      r.path.includes('hargaon') ||
+      r.path.includes('cane_payment')
+    );
+  });
+  const checklistPath = path.join(exportsDir, 'monday_manual_checklist.xlsx');
+  await writeManualChecklist(checklistPath, nullRows, {
+    seasonUsed,
+    cw: `${windows.cw.from} → ${windows.cw.to}`,
+  });
+  console.log('Wrote', checklistPath, `(${nullRows.length} empty paths listed)`);
 
   const template = path.join(root, 'templates', 'monday-review-template.pptx');
   if (!fs.existsSync(template)) {
     console.error('Missing template:', template);
     process.exit(1);
   }
-  const outPptx = path.join(exportsDir, 'Monday_Review_Slides_1_10.pptx');
-  const pyCmd = process.platform === 'win32' ? 'python' : 'python3';
-  const py = spawnSync(
-    pyCmd,
-    [path.join(__dirname, 'fill_monday_review_slides.py'), template, jsonPath, outPptx],
-    { encoding: 'utf8' }
-  );
-  if (py.error) {
-    // Fallback for some Windows installs
-    if (pyCmd === 'python') {
-      const py2 = spawnSync(
-        'py',
-        ['-3', path.join(__dirname, 'fill_monday_review_slides.py'), template, jsonPath, outPptx],
-        { encoding: 'utf8' }
-      );
-      if (py2.stdout) process.stdout.write(py2.stdout);
-      if (py2.stderr) process.stderr.write(py2.stderr);
-      if (py2.status !== 0) {
-        console.error('Python fill failed');
-        process.exit(py2.status || 1);
-      }
-    } else {
-      console.error('Python fill failed to start:', py.error.message);
-      process.exit(1);
-    }
-  } else {
+  const outPptx = path.join(exportsDir, 'Monday_Review_Slides_1_95.pptx');
+  const pyScript = path.join(__dirname, 'fill_monday_review_slides.py');
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          ['python', [pyScript, template, jsonPath, outPptx]],
+          ['py', ['-3', pyScript, template, jsonPath, outPptx]],
+        ]
+      : [
+          ['python3', [pyScript, template, jsonPath, outPptx]],
+          ['python', [pyScript, template, jsonPath, outPptx]],
+        ];
+
+  let ok = false;
+  for (const [cmd, args] of candidates) {
+    const py = spawnSync(cmd, args, { encoding: 'utf8' });
+    if (py.error) continue;
     if (py.stdout) process.stdout.write(py.stdout);
     if (py.stderr) process.stderr.write(py.stderr);
-    if (py.status !== 0) {
-      console.error('Python fill failed');
-      process.exit(py.status || 1);
+    if (py.status === 0) {
+      ok = true;
+      break;
     }
+  }
+  if (!ok) {
+    console.error('Python fill failed');
+    process.exit(1);
   }
 
   console.log('PPT data date ranges:');

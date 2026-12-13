@@ -754,6 +754,7 @@ async function main() {
   summaryRows.sort((a, b) => (order[a[2]] ?? 9) - (order[b[2]] ?? 9) || String(a[0]).localeCompare(String(b[0])));
   const n = (status) => summaryRows.filter((r) => r[2] === status).length;
 
+  
   const summaryWb = new ExcelJS.Workbook();
   summaryWb.creator = wb.creator;
   summaryWb.created = wb.created;

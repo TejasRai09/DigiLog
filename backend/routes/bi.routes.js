@@ -82,6 +82,17 @@ router.get('/brix-field/test-types',            authenticate, getFieldTestTypes)
 router.get('/brix-field/table-data',            authenticate, getFieldTableData);
 
 const { getCentreMaturityBiData } = require('../controllers/biCentreMaturity.controller');
+const {
+  previewMondayReview,
+  saveMondayReviewManualInputs,
+  downloadSupplementTemplate,
+  uploadSupplementExcel,
+  uploadMondayPhoto,
+  deleteMondayPhotoSlot,
+  exportMondayReviewPptx,
+} = require('../controllers/mondayReview.controller');
+const multer = require('multer');
+const memUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 const { getManagementDashboard, exportManagementDashboard } = require('../controllers/biManagementDashboard.controller');
 
 // ─── Centre Maturity BI ───────────────────────────────────────────
@@ -90,5 +101,14 @@ router.get('/centre-maturity/data', authenticate, getCentreMaturityBiData);
 // ─── Management Dashboard ───────────────────────────────────────
 router.get('/management-dashboard', authenticate, getManagementDashboard);
 router.get('/management-dashboard/export', authenticate, exportManagementDashboard);
+
+// ─── Monday Review PPT Automation ───────────────────────────────
+router.get('/monday-review/preview', authenticate, previewMondayReview);
+router.post('/monday-review/manual-inputs', authenticate, saveMondayReviewManualInputs);
+router.get('/monday-review/supplement-template', authenticate, downloadSupplementTemplate);
+router.post('/monday-review/upload-supplement', authenticate, memUpload.single('file'), uploadSupplementExcel);
+router.post('/monday-review/upload-photo', authenticate, memUpload.array('files', 8), uploadMondayPhoto);
+router.delete('/monday-review/photo', authenticate, deleteMondayPhotoSlot);
+router.post('/monday-review/export', authenticate, exportMondayReviewPptx);
 
 module.exports = router;
