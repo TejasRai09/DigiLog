@@ -47,6 +47,34 @@ exports.previewMondayReview = async (req, res, next) => {
         powerExportLu: Number(((payload.power.cw.p.export_grid_mwh || 0) / 100).toFixed(2)),
         ethanolLl: Number(((payload.distillery.cw.ethanol_bl || 0) / 1e5).toFixed(2)),
       },
+      slide2Actuals: {
+        sugar: [
+          Number(((payload.dmr.mtd.sugar_prod_qtl || 0) / 1e5).toFixed(2)),
+          Number(((payload.dmr.lm.sugar_prod_qtl || 0) / 1e5).toFixed(2)),
+          Number(((payload.dmr.ytd.sugar_prod_qtl || 0) / 1e5).toFixed(2)),
+        ],
+        power: [
+          Number(((payload.power.mtd.p.total_gen_mwh || 0) / 100).toFixed(2)),
+          Number(((payload.power.lm.p.total_gen_mwh || 0) / 100).toFixed(2)),
+          Number(((payload.power.ytd.p.total_gen_mwh || 0) / 100).toFixed(2)),
+        ],
+        ethanol: [
+          Number(((payload.distillery.mtd.ethanol_bl || 0) / 1e5).toFixed(2)),
+          Number(((payload.distillery.lm.ethanol_bl || 0) / 1e5).toFixed(2)),
+          Number(((payload.distillery.ytd.ethanol_bl || 0) / 1e5).toFixed(2)),
+        ],
+      },
+      slide8Aira: {
+        pol_cane: Number((payload.dmr.td.pol_cane || 0).toFixed(2)),
+        pol_mj: Number((payload.dmr.td.pol_mj || 0).toFixed(2)),
+        pol_bag: Number((payload.dmr.td.pol_bag || 0).toFixed(2)),
+        pol_fc: Number((payload.dmr.td.pol_fc || 0).toFixed(2)),
+        pol_fm: Number((payload.dmr.td.pol_fm || 0).toFixed(2)),
+        pol_unk: Number((payload.dmr.td.pol_unk || 0).toFixed(2)),
+        total_losses: Number((payload.dmr.td.total_losses || 0).toFixed(2)),
+        rec_ds_avg: Number((payload.dmr.td.rec_ds_avg || 0).toFixed(2)),
+        ly_pol_cane: Number((payload.dmr.lyTd.pol_cane || 0).toFixed(2)),
+      },
     });
   } catch (err) {
     return next(err);

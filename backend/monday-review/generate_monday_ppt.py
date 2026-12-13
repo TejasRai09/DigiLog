@@ -12,6 +12,15 @@ from pptx.enum.text import PP_ALIGN
 from pptx.util import Emu, Inches, Pt
 
 
+def safe_float(v, default=0.0):
+    if v is None or v == '':
+        return default
+    if isinstance(v, (int, float)):
+        return float(v)
+    m = re.search(r'-?\d+(?:\.\d+)?', str(v).replace(',', ''))
+    return float(m.group(0)) if m else default
+
+
 def fnum(v, dec=2, default='-'):
     if v is None:
         return default
@@ -87,12 +96,22 @@ def set_cell_text(cell, text, highlight_if_missing=False, missing_kind=None):
         if kind in MISSING_COLORS:
             r.font.color.rgb = MISSING_COLORS[kind][1]
         elif col:
-            r.font.color.rgb = col
+            missing_fgs = {v[1] for v in MISSING_COLORS.values()}
+            r.font.color.rgb = RGBColor(0x1E, 0x29, 0x3B) if col in missing_fgs else col
     else:
         cell.text = text
+        if kind in MISSING_COLORS and tf.paragraphs and tf.paragraphs[0].runs:
+            tf.paragraphs[0].runs[0].font.color.rgb = MISSING_COLORS[kind][1]
     if kind in MISSING_COLORS:
         cell.fill.solid()
         cell.fill.fore_color.rgb = MISSING_COLORS[kind][0]
+    else:
+        try:
+            missing_bgs = {v[0] for v in MISSING_COLORS.values()}
+            if cell.fill.type == 1 and cell.fill.fore_color.rgb in missing_bgs:
+                cell.fill.background()
+        except Exception:
+            pass
 
 
 def clear_table_to_tbd(tbl, start_row, start_col=1, end_col=None, missing_kind='modal'):
@@ -132,19 +151,58 @@ def add_manual_input_note(slide, kind, text):
     r.font.color.rgb = fg
 
 
-def apply_manual_rows(tbl, rows, start_row=1, start_col=0, max_rows=None):
+def rows_to_lists(rows, keys=None, ignore_keys=('sno',)):
     if not rows:
-        return
-    limit = min(len(rows), (max_rows or (len(tbl.rows) - start_row)))
+        return []
+    out = []
+    for r in rows:
+        if isinstance(r, dict):
+            ks = keys or list(r.keys())
+            vals = [r.get(k, '') for k in ks]
+            has_val = any(str(r.get(k, '') or '').strip() for k in ks if k not in ignore_keys)
+            if has_val:
+                out.append(vals)
+        elif isinstance(r, (list, tuple)):
+            if any(str(v or '').strip() for v in r):
+                out.append(list(r))
+    return out
+
+
+def remove_manual_note(slide):
+    for sh in list(slide.shapes):
+        if sh.has_text_frame and 'Manual Input Required' in sh.text_frame.text:
+            sp = sh._element
+            sp.getparent().remove(sp)
+
+
+def clear_shape_tint(sh):
+    try:
+        sh.fill.background()
+        sh.line.fill.background()
+    except Exception:
+        pass
+
+
+def apply_manual_rows(tbl, rows, start_row=1, start_col=0, max_rows=None, keys=None, clear_rest=False):
+    norm = rows_to_lists(rows, keys=keys)
+    if not norm:
+        return False
+    limit = min(len(norm), (max_rows or (len(tbl.rows) - start_row)))
     for i in range(limit):
         r_idx = start_row + i
         if r_idx >= len(tbl.rows):
             break
-        row_vals = rows[i]
+        row_vals = norm[i]
         for j, val in enumerate(row_vals):
             c_idx = start_col + j
-            if c_idx < len(tbl.columns) and val != '':
+            if c_idx < len(tbl.columns) and str(val or '').strip() != '':
                 set_cell_text(tbl.cell(r_idx, c_idx), val)
+    if clear_rest:
+        end_row = min(start_row + (max_rows or len(tbl.rows)), len(tbl.rows))
+        for r_idx in range(start_row + limit, end_row):
+            for c_idx in range(start_col, len(tbl.columns)):
+                set_cell_text(tbl.cell(r_idx, c_idx), '')
+    return True
 
 
 def tint_shape(sh, kind='external'):
@@ -198,7 +256,7 @@ def update_chart(chart, categories, series_list):
     cd = CategoryChartData()
     cd.categories = list(categories)
     for name, vals in series_list:
-        cd.add_series(str(name), [float(v) if v is not None else None for v in vals])
+        cd.add_series(str(name), [round(float(v), 2) if v is not None else None for v in vals])
     try:
         chart.replace_data(cd)
     except ValueError:
@@ -252,7 +310,7 @@ def update_chart(chart, categories, series_list):
                                 continue
                             pt = etree.SubElement(cache, qn('c:pt'), idx=str(i))
                             v = etree.SubElement(pt, qn('c:v'))
-                            v.text = str(float(sv))
+                            v.text = str(round(float(sv), 2))
 
 
 def get_tables(slide):
@@ -334,7 +392,7 @@ def replace_slide_pictures(slide, image_paths, placeholder_label, min_size_emu=E
         p = box.text_frame.paragraphs[0]
         p.alignment = PP_ALIGN.CENTER
         r = p.add_run()
-        r.text = f"{placeholder_label}\n(Manual Input: Upload in Modal Tab 3)"
+        r.text = f"{placeholder_label}\n(Manual Input: Upload in Modal)"
         r.font.size = Pt(10)
         r.font.bold = True
         r.font.color.rgb = fg
@@ -491,21 +549,11 @@ def apply_updates(prs, d):
 
     refresh_date_headers(prs, w)
 
-    # Slide 1: Cover Date Range + 3-Color Missing Data Legend
+    # Slide 1: Cover Date Range
     for sh in prs.slides[0].shapes:
         if sh.has_text_frame and ('202' in sh.text_frame.text or 'Dec' in sh.text_frame.text or 'Nov' in sh.text_frame.text):
             if 'Gobind' not in sh.text_frame.text and len(sh.text_frame.text.strip()) < 40:
                 set_shape_text(sh, f"{fmt_date(w['cwStart'])} to {fmt_date(w['cwEnd'], '%d %b %Y')}")
-    for lx, kind, lbl in [
-        (0.4, 'modal', 'Yellow: Entered in PPT Modal / Excel'),
-        (4.1, 'target', 'Orange: Fixed Target / Budget'),
-        (7.4, 'external', 'Red: Manual / External (Not in DigiLog)'),
-    ]:
-        bg, fg, bd = MISSING_COLORS[kind]
-        bsh = prs.slides[0].shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(lx), Inches(7.08), Inches(3.5 if kind != 'target' else 3.1), Inches(0.28))
-        bsh.fill.solid(); bsh.fill.fore_color.rgb = bg; bsh.line.color.rgb = bd
-        p = bsh.text_frame.paragraphs[0]; p.alignment = PP_ALIGN.CENTER
-        r = p.add_run(); r.text = lbl; r.font.size = Pt(8.5); r.font.bold = True; r.font.color.rgb = fg
 
     # Slide 2: Production & Sales (Actuals from DigiLog; Budgets=Orange & Sales=Yellow when omitted)
     s2_tbls = get_tables(prs.slides[1])
@@ -518,14 +566,19 @@ def apply_updates(prs, d):
             if ri <= 5:
                 for ci, val in [(2, row[1] if len(row)>1 else ''), (4, row[2] if len(row)>2 else ''), (6, row[3] if len(row)>3 else '')]:
                     if val: set_cell_text(ts.cell(ri, ci), val)
+        s_buds = man.get('sales_budgets')
+        if not any(any(r[1:4]) for r in (s_buds or [])):
+            s_buds = man.get('monthly_budgets') or []
+        for ri, row in enumerate(s_buds or [], 3):
+            if ri <= 5:
+                for ci, val in [(1, row[1] if len(row)>1 else ''), (3, row[2] if len(row)>2 else ''), (5, row[3] if len(row)>3 else '')]:
+                    if val: set_cell_text(ts.cell(ri, ci), val)
         for ri, row in enumerate(man.get('monthly_budgets') or [], 3):
             if ri <= 5:
                 for ci, val in [(1, row[1] if len(row)>1 else ''), (3, row[2] if len(row)>2 else ''), (5, row[3] if len(row)>3 else '')]:
-                    if val:
-                        set_cell_text(tp.cell(ri, ci), val)
-                        set_cell_text(ts.cell(ri, ci), val)
+                    if val: set_cell_text(tp.cell(ri, ci), val)
         if not any(any(r[1:4]) for r in (man.get('sales_actuals') or [])) or not any(any(r[1:4]) for r in (man.get('monthly_budgets') or [])):
-            add_manual_input_note(prs.slides[1], 'modal', 'Manual Input Required — Yellow: Modal Tab 2 (Sales Actuals) | Orange: Modal Tab 4 (Monthly Budgets)')
+            add_manual_input_note(prs.slides[1], 'modal', 'Manual Input Required — Yellow/Orange: Modal -> Overview & SPE -> Sales Actuals & Monthly Budgets')
         set_cell_text(tp.cell(3, 2), fnum((d['dmr']['mtd'].get('sugar_prod_qtl') or 0)/1e5))
         set_cell_text(tp.cell(3, 4), fnum((d['dmr']['lm'].get('sugar_prod_qtl') or 0)/1e5))
         set_cell_text(tp.cell(3, 6), fnum((d['dmr']['ytd'].get('sugar_prod_qtl') or 0)/1e5))
@@ -553,11 +606,14 @@ def apply_updates(prs, d):
             for ci, v in enumerate(cols, 1):
                 set_cell_text(t1.cell(r_idx, ci), v)
         cp = man.get('cane_payment') or {}
-        set_cell_text(t1.cell(8, 1), cp.get('cw') or 'TBD', missing_kind=None if cp.get('cw') else 'modal')
-        set_cell_text(t1.cell(8, 2), cp.get('lw') or 'TBD', missing_kind=None if cp.get('lw') else 'modal')
-        set_cell_text(t1.cell(8, 3), cp.get('td') or 'TBD', missing_kind=None if cp.get('td') else 'modal')
-        if not (cp.get('cw') and cp.get('lw') and cp.get('td')):
-            add_manual_input_note(prs.slides[2], 'modal', 'Manual Input Required (Yellow): Modal Tab 2 -> Cane Payment CW / LW / TD (Rs. Cr)')
+        cp_cw = cp.get('cw') or cp.get('payment_pct')
+        cp_lw = cp.get('lw') or cp.get('pending_amount')
+        cp_td = cp.get('td') or cp.get('payment_till_date')
+        set_cell_text(t1.cell(8, 1), cp_cw or 'TBD', missing_kind=None if cp_cw else 'modal')
+        set_cell_text(t1.cell(8, 2), cp_lw or 'TBD', missing_kind=None if cp_lw else 'modal')
+        set_cell_text(t1.cell(8, 3), cp_td or 'TBD', missing_kind=None if cp_td else 'modal')
+        if not (cp_cw and cp_lw and cp_td):
+            add_manual_input_note(prs.slides[2], 'modal', 'Manual Input Required (Yellow): Modal -> Overview & SPE -> Cane Payment CW / LW / TD (Rs. Cr)')
 
         set_cell_text(t2.cell(1, 1), cw_days); set_cell_text(t2.cell(1, 2), lw_days); set_cell_text(t2.cell(1, 3), td_days)
         set_cell_text(t2.cell(2, 1), f"{fnum((dmr_cw.get('crush_qtl') or 0)/(cw_days*1e5)*100)}%"); set_cell_text(t2.cell(2, 2), f"{fnum((dmr_lw.get('crush_qtl') or 0)/(lw_days*1e5)*100)}%"); set_cell_text(t2.cell(2, 3), f"{fnum((dmr_td.get('crush_qtl') or 0)/(td_days*1e5)*100)}%")
@@ -676,12 +732,31 @@ def apply_updates(prs, d):
         for ri, v in enumerate([dmr_td.get('pol_cane'), dmr_td.get('pol_mj'), dmr_td.get('pol_bag'), dmr_td.get('pol_fc'),
                                 dmr_td.get('pol_fm'), dmr_td.get('pol_unk'), dmr_td.get('total_losses'), dmr_td.get('rec_ds_avg')], 1):
             set_cell_text(t8.cell(ri, 2), fnum(v))
-        np_map = {str(r[0]).strip().lower(): r for r in (man.get('neighbouring_pol') or []) if len(r) >= 2}
-        for ci, mill in [(3, 'gola'), (4, 'kumbhi'), (5, 'hargaon')]:
-            if mill in np_map and np_map[mill][1]:
-                set_cell_text(t8.cell(1, ci), np_map[mill][1])
-        if not np_map:
-            add_manual_input_note(prs.slides[7], 'modal', 'Manual Input Required (Yellow): Excel Supplement -> Neighbouring_Pol sheet')
+        s8_nb = man.get('slide8_nearby') or {}
+        s8_keys = ['pol_cane', 'pol_mj', 'pol_bag', 'pol_fc', 'pol_fm', 'pol_unk', 'total_losses', 'rec_ds_avg']
+        s8_has = any(str((s8_nb.get(k) or {}).get(m) or '').strip() for k in s8_keys for m in ('gola', 'kumbhi', 'hargaon'))
+        if s8_has:
+            for ri, k in enumerate(s8_keys, 1):
+                row_d = s8_nb.get(k) or {}
+                for ci, m in [(3, 'gola'), (4, 'kumbhi'), (5, 'hargaon')]:
+                    val = str(row_d.get(m) or '').strip()
+                    set_cell_text(t8.cell(ri, ci), val if val else '-')
+        else:
+            np_rows = rows_to_lists(man.get('neighbouring_pol'), keys=['mill', 'lw_pol', 'cw_pol', 'todate_pol', 'recovery_pct'])
+            np_map = {str(r[0]).strip().lower(): r for r in np_rows if len(r) >= 2}
+            for ci, mill in [(3, 'gola'), (4, 'kumbhi'), (5, 'hargaon')]:
+                if mill in np_map:
+                    if np_map[mill][2] or np_map[mill][1]:
+                        set_cell_text(t8.cell(1, ci), np_map[mill][2] or np_map[mill][1])
+                    if len(np_map[mill]) > 4 and np_map[mill][4]:
+                        set_cell_text(t8.cell(8, ci), np_map[mill][4])
+            if np_map:
+                for ri in range(2, len(t8.rows)):
+                    for ci in (3, 4, 5):
+                        if t8.cell(ri, ci).text.strip() == 'TBD':
+                            set_cell_text(t8.cell(ri, ci), '-')
+            else:
+                add_manual_input_note(prs.slides[7], 'modal', 'Manual Input Required (Yellow): Modal -> Overview & SPE -> Slide 8 Neighbouring Mills Pol Balance')
 
     # Slide 10: Cane Performance Scorecard (all 8 KPIs + sub-captions)
     cagg = d['cane'].get('agg') or {}
@@ -777,9 +852,9 @@ def apply_updates(prs, d):
                    f"{int(float(r['supply_qtl'] or 0)):,}", f"{round(float(r['supply_qtl'] or 0)/max(float(r['total_bond'] or 1), 1)*100)}%"]
                   for i, r in enumerate(d['cane']['societyTable'][:10])]
         rows13.append(['', 'Grand Total', f"{int(tot_q):,}", f"{int(tot_b):,}", f"{int(tot_s):,}", f"{round(tot_s/max(tot_b,1)*100)}%"])
-        build_native_table(prs.slides[12], Inches(0.4), Inches(1.2), Inches(9.2), Inches(4.5),
+        build_native_table(prs.slides[12], Inches(0.55), Inches(1.45), Inches(12.23), Inches(5.15),
                            ['S.N.', 'Society Name', 'Basic Quota', 'Total Bond', f"Cane Supply ({fmt_date(w['cwEnd'], '%d.%m.%y')})", 'Supply %'],
-                           rows13, font_size=10)
+                           rows13, font_size=11)
 
     if d['cane']['ziTable']:
         remove_pictures_by_min_width(prs.slides[13])
@@ -787,16 +862,16 @@ def apply_updates(prs, d):
                    f"{int(float(r['target_qtl'] or 0)):,}", f"{int(float(r['supply_qtl'] or 0)):,}",
                    f"{round(float(r['supply_qtl'] or 0)/max(float(r['target_qtl'] or 1), 1)*100)}%"]
                   for r in d['cane']['ziTable'][:16]]
-        build_native_table(prs.slides[13], Inches(0.35), Inches(1.15), Inches(9.3), Inches(4.8),
-                           ['R/H', 'Z/M', 'Z/I', 'Area (Ha)', 'Target', 'Supply', 'Supply %'], rows14, font_size=8)
+        build_native_table(prs.slides[13], Inches(0.55), Inches(1.35), Inches(12.23), Inches(5.35),
+                           ['R/H', 'Z/M', 'Z/I', 'Area (Ha)', 'Target', 'Supply', 'Supply %'], rows14, font_size=10)
 
     if d['cane']['centreMaturity']:
         remove_pictures_by_min_width(prs.slides[14])
         cm = d['cane']['centreMaturity']
         bot10 = [[i + 1, r['center_name'], int(float(r['indent_qtl'] or 0)), f"{fnum(r['maturity_pct'])}%"] for i, r in enumerate(cm[:10])]
         top10 = [[i + 1, r['center_name'], int(float(r['indent_qtl'] or 0)), f"{fnum(r['maturity_pct'])}%"] for i, r in enumerate(reversed(cm[-10:]))]
-        build_native_table(prs.slides[14], Inches(0.25), Inches(1.3), Inches(4.65), Inches(4.4), ['#', 'Bottom 10 Centres', 'Indent', 'Maturity %'], bot10, font_size=8)
-        build_native_table(prs.slides[14], Inches(5.1), Inches(1.3), Inches(4.65), Inches(4.4), ['#', 'Top 10 Centres', 'Indent', 'Maturity %'], top10, font_size=8)
+        build_native_table(prs.slides[14], Inches(0.45), Inches(1.45), Inches(6.05), Inches(5.15), ['#', 'Bottom 10 Centres', 'Indent', 'Maturity %'], bot10, font_size=10)
+        build_native_table(prs.slides[14], Inches(6.83), Inches(1.45), Inches(6.05), Inches(5.15), ['#', 'Top 10 Centres', 'Indent', 'Maturity %'], top10, font_size=10)
 
     # Slide 16: Recovery % KPIs + 3-season chart
     for sh in prs.slides[15].shapes:
@@ -823,21 +898,31 @@ def apply_updates(prs, d):
             ('26-27', [ds26[i]['rec_ds'] for i in idxs]),
         ])
 
-    # Slide 17: Neighbouring Mills Pol / Recovery (from supplement Excel or zeroed + Manual input required)
+    # Slide 17: Neighbouring Mills Pol / Recovery (from Slide 8 nearby input or zeroed + Manual input required)
     s17_chs = get_charts(prs.slides[16])
-    np_rows = [r for r in (man.get('neighbouring_pol') or []) if len(r) >= 2 and r[0]]
+    s8_nb17 = man.get('slide8_nearby') or {}
+    s17_ty = s8_nb17.get('pol_cane') or {}
+    s17_ly = s8_nb17.get('ly_pol_cane') or {}
     if s17_chs:
-        if np_rows:
-            update_chart(s17_chs[0], [str(r[0]) for r in np_rows], [
-                ('2026-27', [float(r[1]) if r[1] else 0.0 for r in np_rows]),
-                ('2025-26', [float(r[2]) if len(r) > 2 and r[2] else 0.0 for r in np_rows]),
+        clear_val_axis_bounds(s17_chs[0], clear_min=True, clear_max=True)
+        if any(str(s17_ty.get(m) or '').strip() for m in ('gola', 'kumbhi', 'hargaon')):
+            update_chart(s17_chs[0], ['Aira', 'Gola', 'Kumbhi', 'Hargaon'], [
+                ('2026-27', [safe_float(dmr_td.get('pol_cane')), safe_float(s17_ty.get('gola')), safe_float(s17_ty.get('kumbhi')), safe_float(s17_ty.get('hargaon'))]),
+                ('2025-26', [safe_float(dmr_ly_td.get('pol_cane')), safe_float(s17_ly.get('gola')), safe_float(s17_ly.get('kumbhi')), safe_float(s17_ly.get('hargaon'))]),
             ])
         else:
-            mills_def = ['Ramgarh', 'Gularia', 'Kumbhi', 'Lakhimpur', 'Aira', 'Khambarkhera', 'Gola', 'Ajbapur', 'Hargaon', 'Nigohi', 'Maqsudapur', 'Rupapur']
-            update_chart(s17_chs[0], mills_def, [('2026-27', [0.0]*len(mills_def)), ('2025-26', [0.0]*len(mills_def))])
-            for sh in prs.slides[16].shapes:
-                if sh.has_text_frame and ('Neighbouring' in sh.text_frame.text or 'Pol' in sh.text_frame.text):
-                    set_shape_text(sh, f"{sh.text_frame.text.strip()} (Manual input required)")
+            np_rows = [r for r in rows_to_lists(man.get('neighbouring_pol'), keys=['mill', 'lw_pol', 'cw_pol', 'todate_pol', 'recovery_pct']) if len(r) >= 2 and r[0] and any(str(x or '').strip() for x in r[1:])]
+            if np_rows:
+                update_chart(s17_chs[0], [str(r[0]) for r in np_rows], [
+                    ('2026-27', [safe_float(r[1]) for r in np_rows]),
+                    ('2025-26', [safe_float(r[2]) if len(r) > 2 else 0.0 for r in np_rows]),
+                ])
+            else:
+                mills_def = ['Ramgarh', 'Gularia', 'Kumbhi', 'Lakhimpur', 'Aira', 'Khambarkhera', 'Gola', 'Ajbapur', 'Hargaon', 'Nigohi', 'Maqsudapur', 'Rupapur']
+                update_chart(s17_chs[0], mills_def, [('2026-27', [0.0]*len(mills_def)), ('2025-26', [0.0]*len(mills_def))])
+                for sh in prs.slides[16].shapes:
+                    if sh.has_text_frame and ('Neighbouring' in sh.text_frame.text or 'Pol' in sh.text_frame.text):
+                        set_shape_text(sh, f"{sh.text_frame.text.strip()} (Manual input required)")
                     break
             add_manual_input_note(prs.slides[16], 'modal', 'Manual Input Required (Yellow): Excel Supplement -> Neighbouring_Pol sheet')
 
@@ -874,70 +959,98 @@ def apply_updates(prs, d):
     for idx in (19, 21, 22, 27, 44, 87, 88):
         for t in get_tables(prs.slides[idx]):
             clear_table_to_tbd(t, 1, 0, len(t.columns) - 1, missing_kind='external' if idx == 44 else 'modal')
-    if man.get('loader_breakdowns') and get_tables(prs.slides[19]):
-        apply_manual_rows(get_tables(prs.slides[19])[0], man['loader_breakdowns'], start_row=1, start_col=0)
+    if apply_manual_rows(get_tables(prs.slides[19])[0], man.get('loader_breakdowns'), start_row=1, start_col=0, keys=['centre', 'loader', 'date', 'hours', 'reason'], clear_rest=True) if get_tables(prs.slides[19]) else False:
+        pass
     else:
-        add_manual_input_note(prs.slides[19], 'modal', 'Manual Input Required (Yellow): Excel Supplement -> Loader_Breakdowns sheet')
-    if man.get('call_centre') and get_tables(prs.slides[21]):
-        apply_manual_rows(get_tables(prs.slides[21])[0], man['call_centre'], start_row=1, start_col=0)
+        add_manual_input_note(prs.slides[19], 'modal', 'Manual Input Required (Yellow): Modal -> Cane -> Loader Breakdowns')
+    if apply_manual_rows(get_tables(prs.slides[21])[0], man.get('call_centre'), start_row=1, start_col=0, keys=['category', 'calls', 'resolved', 'pending', 'remarks'], clear_rest=True) if get_tables(prs.slides[21]) else False:
+        pass
     else:
-        add_manual_input_note(prs.slides[21], 'modal', 'Manual Input Required (Yellow): Excel Supplement -> Call_Centre sheet')
-    if man.get('cane_payment_mills') and get_tables(prs.slides[22]):
-        apply_manual_rows(get_tables(prs.slides[22])[0], man['cane_payment_mills'], start_row=1, start_col=0)
+        add_manual_input_note(prs.slides[21], 'modal', 'Manual Input Required (Yellow): Modal -> Cane -> Call Centre')
+    if apply_manual_rows(get_tables(prs.slides[22])[0], man.get('cane_payment_mills'), start_row=1, start_col=0, keys=['mill', 'season_24_25', 'season_25_26', 'season_26_27', 'remarks'], clear_rest=True) if get_tables(prs.slides[22]) else False:
+        pass
     else:
-        add_manual_input_note(prs.slides[22], 'modal', 'Manual Input Required (Yellow): Modal Tab 2 (Cane Payment) & Excel -> Cane_Payment_Mills')
-    if man.get('kolhu_crushers') and get_tables(prs.slides[27]):
-        apply_manual_rows(get_tables(prs.slides[27])[0], man['kolhu_crushers'], start_row=2, start_col=0)
+        add_manual_input_note(prs.slides[22], 'modal', 'Manual Input Required (Yellow): Modal -> Cane -> Cane Payment Mills')
+    if apply_manual_rows(get_tables(prs.slides[27])[0], man.get('kolhu_crushers'), start_row=2, start_col=0, keys=['zone', 'total_kolhus', 'running', 'rate_qtl', 'remarks'], clear_rest=True) if get_tables(prs.slides[27]) else False:
+        t28 = get_tables(prs.slides[27])[0]
+        for ri in range(1, len(t28.rows)):
+            for ci in range(len(t28.columns)):
+                if t28.cell(ri, ci).text.strip() == 'TBD':
+                    set_cell_text(t28.cell(ri, ci), '-')
     else:
-        add_manual_input_note(prs.slides[27], 'modal', 'Manual Input Required (Yellow): Excel Supplement -> Kolhu_Crushers sheet')
-    add_manual_input_note(prs.slides[44], 'external', 'Manual Input Required (Red): Engineering Pending / Capex Status (not in DigiLog)')
-    if man.get('near_miss_obs'):
-        nm_rows = man['near_miss_obs']
+        add_manual_input_note(prs.slides[27], 'modal', 'Manual Input Required (Yellow): Modal -> Cane -> Kolhu Crushers')
+    add_manual_input_note(prs.slides[44], 'external', 'Manual Input Required (Red): Modal -> Engineering -> Major Stoppages / Capex Status')
+    nm_rows = rows_to_lists(man.get('near_miss_obs'), keys=['date', 'area', 'observation', 'severity', 'action', 'status'])
+    if nm_rows:
         if get_tables(prs.slides[87]):
-            apply_manual_rows(get_tables(prs.slides[87])[0], [[i + 1] + r[:7] for i, r in enumerate(nm_rows[:4])], start_row=2, start_col=0)
-        if get_tables(prs.slides[88]) and len(nm_rows) > 4:
-            apply_manual_rows(get_tables(prs.slides[88])[0], [[i + 1] + r[:7] for i, r in enumerate(nm_rows[4:8])], start_row=2, start_col=0)
+            t88 = get_tables(prs.slides[87])[0]
+            apply_manual_rows(t88, [[i + 1] + r[:6] for i, r in enumerate(nm_rows[:4])], start_row=2, start_col=0, clear_rest=True)
+            for ri in range(1, len(t88.rows)):
+                for ci in range(len(t88.columns)):
+                    if t88.cell(ri, ci).text.strip() == 'TBD':
+                        set_cell_text(t88.cell(ri, ci), '')
+        if get_tables(prs.slides[88]):
+            t89 = get_tables(prs.slides[88])[0]
+            if len(nm_rows) > 4:
+                apply_manual_rows(t89, [[i + 1] + r[:6] for i, r in enumerate(nm_rows[4:8])], start_row=2, start_col=0, clear_rest=True)
+            else:
+                for ri in range(1, len(t89.rows)):
+                    for ci in range(len(t89.columns)):
+                        set_cell_text(t89.cell(ri, ci), '')
+            for ri in range(1, len(t89.rows)):
+                for ci in range(len(t89.columns)):
+                    if t89.cell(ri, ci).text.strip() == 'TBD':
+                        set_cell_text(t89.cell(ri, ci), '')
     elif not (d.get('ehs', {}).get('nearMiss')):
-        add_manual_input_note(prs.slides[87], 'modal', 'Manual Input Required (Yellow): Log EHS Near-Miss in DigiLog or upload Excel -> Near_Miss_Obs')
-        add_manual_input_note(prs.slides[88], 'modal', 'Manual Input Required (Yellow): Log EHS Near-Miss in DigiLog or upload Excel -> Near_Miss_Obs')
+        add_manual_input_note(prs.slides[87], 'modal', 'Manual Input Required (Yellow): Log EHS Near-Miss in DigiLog or Modal -> Distillery & EHS')
+        add_manual_input_note(prs.slides[88], 'modal', 'Manual Input Required (Yellow): Log EHS Near-Miss in DigiLog or Modal -> Distillery & EHS')
 
     # Replace pasted WMF table screenshots on Slides 21, 24, 26, 27 with native tables
     remove_pictures_by_min_width(prs.slides[20])
-    t21 = build_native_table(prs.slides[20], Inches(0.4), Inches(2.5), Inches(9.1), Inches(1.8),
+    t21 = build_native_table(prs.slides[20], Inches(0.52), Inches(3.25), Inches(12.10), Inches(3.10),
                        ['S.No.', 'Truck No.', 'Date', 'Location', 'Reason', 'Action Taken'],
-                       [['-', 'No accidents / TBD', fmt_date(w['cwStart']), '-', '-', '-']], font_size=9)
+                       [['-', 'No accidents / TBD', fmt_date(w['cwStart']), '-', '-', '-']], font_size=10)
     set_cell_text(t21.cell(1, 1), 'No accidents / TBD', missing_kind='external')
-    if len(prs.slides[20].shapes) > 10 and prs.slides[20].shapes[10].has_text_frame:
-        set_shape_text(prs.slides[20].shapes[10], 'TBD')
-        tint_shape(prs.slides[20].shapes[10], 'external')
+    for k_idx in (4, 7, 10, 13):
+        if len(prs.slides[20].shapes) > k_idx and prs.slides[20].shapes[k_idx].has_text_frame:
+            set_shape_text(prs.slides[20].shapes[k_idx], 'TBD')
+            tint_shape(prs.slides[20].shapes[k_idx], 'external')
     if len(prs.slides[21].shapes) > 9 and prs.slides[21].shapes[9].has_text_frame and not man.get('call_centre'):
         set_shape_text(prs.slides[21].shapes[9], 'TBD')
         tint_shape(prs.slides[21].shapes[9], 'modal')
-    add_manual_input_note(prs.slides[20], 'external', 'Manual Input Required (Red): Road Accidents / Safety Log (not in DigiLog)')
+    add_manual_input_note(prs.slides[20], 'external', 'Manual Input Required (Red): Road Accidents / Safety Log (Modal -> Cane)')
     remove_pictures_by_min_width(prs.slides[23])
-    t24 = build_native_table(prs.slides[23], Inches(0.4), Inches(1.3), Inches(9.1), Inches(2.2),
+    t24 = build_native_table(prs.slides[23], Inches(0.55), Inches(1.50), Inches(12.23), Inches(3.20),
                        ['Region / Zone', 'Autumn Target (Ha)', 'Actual Planting (Ha)', 'Progress %'],
-                       [['Grand Total', 'TBD', 'TBD', 'TBD']], font_size=10)
+                       [['Grand Total', 'TBD', 'TBD', 'TBD']], font_size=11)
     clear_cells_to_tbd(t24, [1], [1, 2, 3], missing_kind='external')
-    add_manual_input_note(prs.slides[23], 'external', 'Manual Input Required (Red): Autumn Cane Planting Progress (not in DigiLog)')
+    add_manual_input_note(prs.slides[23], 'external', 'Manual Input Required (Red): Autumn Cane Planting Progress (Modal -> Cane)')
     remove_pictures_by_min_width(prs.slides[25])
     gps = man.get('gps') or {}
-    gf = int(float(gps.get('feeding') or 0)); gi = int(float(gps.get('installed') or 0)); ga = int(float(gps.get('active') or 0))
-    t26 = build_native_table(prs.slides[25], Inches(6.2), Inches(4.0), Inches(3.3), Inches(0.9),
+    gf = int(safe_float(gps.get('feeding'))); gi = int(safe_float(gps.get('installed'))); ga = int(safe_float(gps.get('active')))
+    t26 = build_native_table(prs.slides[25], Inches(8.60), Inches(5.55), Inches(4.20), Inches(1.05),
                        ['Feeding', 'GPS Inst', 'Active', 'Balance', 'Inst %'],
                        [[gf or 'TBD', gi or 'TBD', ga or 'TBD', max(gf - gi, 0) if gf else 'TBD', f"{round(gi/gf*100)}%" if gf else 'TBD']], font_size=9)
+    if len(prs.slides[25].shapes) > 6 and prs.slides[25].shapes[6].has_text_frame:
+        if gf:
+            inst_p = round(gi / gf * 100)
+            act_p = round(ga / max(gi, 1) * 100) if gi else 0
+            _set_text_clear_tint(prs.slides[25].shapes[6], f"{inst_p}% of feeding trucks have GPS installed ({gi} of {gf})\n{act_p}% of installed units are active ({ga} of {gi})\n{max(gf - gi, 0)} trucks still to be fitted")
+        else:
+            set_shape_text(prs.slides[25].shapes[6], 'TBD (Enter GPS numbers in Modal -> Cane)')
+            tint_shape(prs.slides[25].shapes[6], 'modal')
     if not gf:
         clear_cells_to_tbd(t26, [1], [0, 1, 2, 3, 4], missing_kind='modal')
-        add_manual_input_note(prs.slides[25], 'modal', 'Manual Input Required (Yellow): Modal Tab 2 -> Logistics GPS Tracking (Feeding / Installed / Active)')
+        add_manual_input_note(prs.slides[25], 'modal', 'Manual Input Required (Yellow): Modal -> Cane -> GPS Fleet Tracking')
     s26_chs = get_charts(prs.slides[25])
     if s26_chs:
         update_chart(s26_chs[0], ['Trucks feeding', 'GPS installed', 'GPS active', 'Balance to install'], [
             ('Trucks (nos.)', [gf, gi, ga, max(gf - gi, 0)]),
         ])
     remove_pictures_by_min_width(prs.slides[26])
-    t27 = build_native_table(prs.slides[26], Inches(0.4), Inches(1.3), Inches(9.1), Inches(2.2),
+    t27 = build_native_table(prs.slides[26], Inches(0.55), Inches(1.50), Inches(12.23), Inches(3.20),
                        ['Region / Zone', 'Total Queries', 'Resolved', 'Active'],
-                       [['Grand Total', 'TBD', 'TBD', 'TBD']], font_size=10)
+                       [['Grand Total', 'TBD', 'TBD', 'TBD']], font_size=11)
     clear_cells_to_tbd(t27, [1], [1, 2, 3], missing_kind='external')
     add_manual_input_note(prs.slides[26], 'external', 'Manual Input Required (Red): Saksham App Grower Queries (not in DigiLog)')
 
@@ -958,8 +1071,8 @@ def apply_updates(prs, d):
 
     # Slides 29 & 30: Clear stale 06-12-2026 DCO captions to Yellow TBD
     for s_idx, msg in [
-        (28, 'Manual Input Required (Yellow): Update Cane Event photo caption / Modal Tab 3'),
-        (29, 'Manual Input Required (Yellow): Update Field Visit photo caption / Modal Tab 3'),
+        (28, 'Manual Input Required (Yellow): Update Cane Event photo caption in Modal -> Cane'),
+        (29, 'Manual Input Required (Yellow): Update Field Visit photo caption in Modal -> Cane'),
     ]:
         sl = prs.slides[s_idx]
         if len(sl.shapes) > 1 and sl.shapes[1].has_text_frame:
@@ -1084,7 +1197,7 @@ def apply_updates(prs, d):
         set_cell_text(t.cell(12, 4), engg.get('prep_index') or 'TBD', missing_kind=None if engg.get('prep_index') else 'modal')
         set_cell_text(t.cell(13, 4), engg.get('primary_ext') or 'TBD', missing_kind=None if engg.get('primary_ext') else 'modal')
         if not (engg.get('prep_index') and engg.get('primary_ext')):
-            add_manual_input_note(prs.slides[38], 'modal', 'Manual Input Required — Yellow: Modal Tab 2 (PI% & PE%) | Red: Unlogged Stoppage/Grease/Power')
+            add_manual_input_note(prs.slides[38], 'modal', 'Manual Input Required — Yellow: Modal -> Engineering (PI% & PE%) | Red: Unlogged Stoppage/Grease/Power')
         for ri, v in [(2, fnum(td_cr/1e5, 3)), (5, td_days), (6, int(round(td_cr/td_days))),
                       (14, fnum(dmr_td.get('me'))), (15, fnum(dmr_td.get('rme'))),
                       (16, fnum(dmr_td.get('bag_pct_cane'))), (17, fnum(dmr_td.get('bag_pol'))),
@@ -1105,7 +1218,7 @@ def apply_updates(prs, d):
         t = s41_t[0]
         set_cell_text(t.cell(2, 3), engg.get('prep_index') or 'TBD', missing_kind=None if engg.get('prep_index') else 'modal')
         if not engg.get('prep_index'):
-            add_manual_input_note(prs.slides[40], 'modal', 'Manual Input Required (Yellow): Modal Tab 2 -> Engineering Preparatory Index %')
+            add_manual_input_note(prs.slides[40], 'modal', 'Manual Input Required (Yellow): Modal -> Engineering -> Preparatory Index %')
         for ri, c_v, l_v in [(3, dmr_td.get('me'), dmr_ly_td.get('me')), (4, dmr_td.get('rme'), dmr_ly_td.get('rme')),
                              (5, dmr_td.get('bag_pol'), dmr_ly_td.get('bag_pol')), (6, dmr_td.get('bag_moist'), dmr_ly_td.get('bag_moist'))]:
             set_cell_text(t.cell(ri, 3), fnum(c_v)); set_cell_text(t.cell(ri, 4), fnum(l_v))
@@ -1136,11 +1249,29 @@ def apply_updates(prs, d):
         if not sh.has_text_frame: continue
         tx = sh.text_frame.text.strip()
         if tx == '12.30%': set_shape_text(sh, f"{fnum(td_tot_lq/20.41*100)}%")
-        elif tx.startswith('Till Date Prod-'): set_shape_text(sh, f"Till Date Prod-{fnum(td_tot_lq)} LQ  Season Target-20.41 LQ")
+        elif tx.startswith('Till Date Prod-'):
+            sh.left = Inches(0.12); sh.top = Inches(2.12); sh.width = Inches(1.85); sh.height = Inches(0.75)
+            sh.text_frame.word_wrap = True
+            set_shape_text(sh, f"Till Date: {fnum(td_tot_lq)} LQ\nTarget: 20.41 LQ")
+            for p in sh.text_frame.paragraphs:
+                p.alignment = PP_ALIGN.CENTER
+                for r in p.runs: r.font.size = Pt(9.5)
         elif tx == '14.53%': set_shape_text(sh, f"{fnum(td_rs_lq/10.26*100)}%")
-        elif tx.startswith('Till Date') and 'RS Bagging' in tx: set_shape_text(sh, f"Till Date RS Bagging-{fnum(td_rs_lq)} LQ  Season Target-10.26 LQ")
+        elif tx.startswith('Till Date') and 'RS Bagging' in tx:
+            sh.left = Inches(2.25); sh.top = Inches(2.12); sh.width = Inches(1.85); sh.height = Inches(0.75)
+            sh.text_frame.word_wrap = True
+            set_shape_text(sh, f"RS Bagging: {fnum(td_rs_lq)} LQ\nTarget: 10.26 LQ")
+            for p in sh.text_frame.paragraphs:
+                p.alignment = PP_ALIGN.CENTER
+                for r in p.runs: r.font.size = Pt(9.5)
         elif tx == '10.07%': set_shape_text(sh, f"{fnum(td_ds_lq/10.15*100)}%")
-        elif tx.startswith('Till Date') and 'DS Bagging' in tx: set_shape_text(sh, f"Till Date DS Bagging-{fnum(td_ds_lq)} LQ  Season Target-10.15 LQ")
+        elif tx.startswith('Till Date') and 'DS Bagging' in tx:
+            sh.left = Inches(4.45); sh.top = Inches(2.12); sh.width = Inches(1.85); sh.height = Inches(0.75)
+            sh.text_frame.word_wrap = True
+            set_shape_text(sh, f"DS Bagging: {fnum(td_ds_lq)} LQ\nTarget: 10.15 LQ")
+            for p in sh.text_frame.paragraphs:
+                p.alignment = PP_ALIGN.CENTER
+                for r in p.runs: r.font.size = Pt(9.5)
     if len(s49_chs) >= 4:
         update_chart(s49_chs[0], ['Achieved', 'Balance'], [('Total', [round(td_tot_lq/20.41*100, 2), max(round(100-td_tot_lq/20.41*100, 2), 0)])])
         update_chart(s49_chs[1], ['Achieved', 'Balance'], [('RS', [round(td_rs_lq/10.26*100, 2), max(round(100-td_rs_lq/10.26*100, 2), 0)])])
@@ -1406,23 +1537,29 @@ def apply_updates(prs, d):
     bag = man.get('bagasse') or {}
     if len(s71.shapes) > 8:
         if bag.get('opening_stock'):
-            set_shape_text(s71.shapes[3], f"{int(round(float(bag['opening_stock']))):,} MT")
+            set_shape_text(s71.shapes[3], f"{int(round(safe_float(bag['opening_stock']))):,} MT")
         else:
             set_shape_text(s71.shapes[3], 'TBD')
             tint_shape(s71.shapes[3], 'modal')
-        set_shape_text(s71.shapes[7], 'TBD')
-        tint_shape(s71.shapes[7], 'external')
-        set_shape_text(s71.shapes[8], 'TBD (Last week stock not in DigiLog)')
-        tint_shape(s71.shapes[8], 'external')
+        if bag.get('sale_td'):
+            _set_text_clear_tint(s71.shapes[7], f"{int(round(safe_float(bag['sale_td']))):,} MT")
+        else:
+            set_shape_text(s71.shapes[7], 'TBD')
+            tint_shape(s71.shapes[7], 'external')
+        if bag.get('lw_stock'):
+            _set_text_clear_tint(s71.shapes[8], f"{int(round(safe_float(bag['lw_stock']))):,} MT")
+        else:
+            set_shape_text(s71.shapes[8], 'TBD (Last week stock not in DigiLog)')
+            tint_shape(s71.shapes[8], 'external')
     if s71_t:
         t = s71_t[0]
         set_cell_text(t.cell(2, 5), td_days); set_cell_text(t.cell(2, 10), td_days)
         set_cell_text(t.cell(6, 5), bag.get('sale_td') or 'TBD', missing_kind=None if bag.get('sale_td') else 'modal')
         set_cell_text(t.cell(11, 3), bag.get('opening_stock') or 'TBD', missing_kind=None if bag.get('opening_stock') else 'modal')
-        set_cell_text(t.cell(11, 4), 'TBD', missing_kind='external')
+        set_cell_text(t.cell(11, 4), bag.get('lw_stock') or 'TBD', missing_kind=None if bag.get('lw_stock') else 'external')
         set_cell_text(t.cell(11, 5), bag.get('opening_stock') or 'TBD', missing_kind=None if bag.get('opening_stock') else 'modal')
         if not (bag.get('sale_td') and bag.get('opening_stock')):
-            add_manual_input_note(prs.slides[70], 'modal', 'Manual Input Required (Yellow): Modal Tab 2 -> Bagasse Opening Stock & Sale TD (MT)')
+            add_manual_input_note(prs.slides[70], 'modal', 'Manual Input Required (Yellow): Modal -> Power Plant -> Bagasse Stock (MT)')
         set_cell_text(t.cell(3, 3), int(round((dmr_cw.get('crush_qtl') or 0)/10.0))); set_cell_text(t.cell(3, 4), int(round((dmr_lw.get('crush_qtl') or 0)/10.0)))
         set_cell_text(t.cell(3, 5), int(round(td_cr/10.0))); set_cell_text(t.cell(3, 6), int(round((dmr_ly_td.get('crush_qtl') or 0)/10.0)))
         set_cell_text(t.cell(3, 8), fnum(sdiv(dmr_cw.get('crush_qtl'), 10.0 * hrs_cw), 1))
@@ -1519,11 +1656,16 @@ def apply_updates(prs, d):
     if s82_t:
         t = s82_t[0]
         set_cell_text(t.cell(2, 3), dist_man.get('downtime_cw') or 'TBD', missing_kind=None if dist_man.get('downtime_cw') else 'modal')
-        set_cell_text(t.cell(2, 4), 'TBD', missing_kind='external')
+        set_cell_text(t.cell(2, 4), dist_man.get('downtime_lw') or 'TBD', missing_kind=None if dist_man.get('downtime_lw') else 'modal')
         set_cell_text(t.cell(2, 5), dist_man.get('downtime_td') or 'TBD', missing_kind=None if dist_man.get('downtime_td') else 'modal')
-        clear_cells_to_tbd(t, [11], [3, 4, 5], missing_kind='external')
-        if not (dist_man.get('downtime_cw') and dist_man.get('downtime_td')):
-            add_manual_input_note(prs.slides[81], 'modal', 'Manual Input Required — Yellow: Modal Tab 2 (Distillery Downtime CW/TD) | Red: Power kWh/BL')
+        pk_cw = dist_man.get('power_kwh_bl')
+        pk_lw = dist_man.get('power_kwh_bl_lw') or pk_cw
+        pk_td = dist_man.get('power_kwh_bl_td') or pk_cw
+        set_cell_text(t.cell(11, 3), pk_cw or 'TBD', missing_kind=None if pk_cw else 'modal')
+        set_cell_text(t.cell(11, 4), pk_lw or 'TBD', missing_kind=None if pk_lw else 'modal')
+        set_cell_text(t.cell(11, 5), pk_td or 'TBD', missing_kind=None if pk_td else 'modal')
+        if not (dist_man.get('downtime_cw') and dist_man.get('downtime_td') and pk_cw):
+            add_manual_input_note(prs.slides[81], 'modal', 'Manual Input Required (Yellow): Modal -> Distillery & EHS -> Downtime & Specific Power')
         for ci, dsx, dc, stx in [(3, ds_cw, cw_days, st_cw), (4, ds_lw, lw_days, st_lw), (5, ds_td, td_days, st_td)]:
             set_cell_text(t.cell(1, ci), fnum((dsx.get('ethanol_bl') or 0)/1e5))
             set_cell_text(t.cell(3, ci), fnum((dsx.get('ethanol_bl') or 0)/(dc*1e5)))
@@ -1621,11 +1763,522 @@ def apply_updates(prs, d):
             ('Recovery% (Season 2025-26)', [ly7[i].get('rec_ds') if i < len(ly7) else None for i in range(7)]),
         ])
 
-    # Slide 94: Certification Status (clear Next Audit & Remark to Red TBD + callout)
+    # Slide 94: Certification Status (clear ALL data cols 1..5 to TBD so complete slide is modal-driven)
     s94_t = get_tables(prs.slides[93])
     if s94_t:
-        clear_cells_to_tbd(s94_t[0], range(1, len(s94_t[0].rows)), [4, 5], missing_kind='external')
-        add_manual_input_note(prs.slides[93], 'external', 'Manual Input Required (Red): FSSC / ISO Certification Audit Status & Remarks (not in DigiLog)')
+        clear_cells_to_tbd(s94_t[0], range(1, len(s94_t[0].rows)), [1, 2, 3, 4, 5], missing_kind='modal')
+        add_manual_input_note(prs.slides[93], 'modal', 'Manual Input Required (Yellow): Modal -> Production & QC -> Slide 94 Certification Status')
+
+    apply_extended_manual_inputs(prs, man, w, d)
+
+
+def _set_text_clear_tint(sh, text):
+    set_shape_text(sh, text)
+    clear_shape_tint(sh)
+
+
+def apply_extended_manual_inputs(prs, man, w, d):
+    man = man or {}
+
+    # Overview & SPE: Neighbouring Pol (Slide 8 is handled via np_map above; Slide 17 if table present)
+    npol = rows_to_lists(man.get('neighbouring_pol'), keys=['mill', 'lw_pol', 'cw_pol', 'todate_pol', 'recovery_pct'])
+    if npol:
+        remove_manual_note(prs.slides[7])
+        tbls17 = get_tables(prs.slides[16])
+        if tbls17:
+            apply_manual_rows(tbls17[0], npol, start_row=1, start_col=0, clear_rest=True)
+            remove_manual_note(prs.slides[16])
+
+    # Cane: Slide 11 Last Season Reference
+    ls11 = man.get('last_season_11') or {}
+    if ls11.get('total') or ls11.get('same_day'):
+        s11 = prs.slides[10]
+        for sh in s11.shapes:
+            if sh.has_text_frame and 'TBD' in sh.text_frame.text:
+                if ls11.get('total') and 'Total' in sh.text_frame.text:
+                    _set_text_clear_tint(sh, f"Last Season Total: {ls11['total']}")
+                elif ls11.get('same_day'):
+                    _set_text_clear_tint(sh, f"Last Season Same Day: {ls11['same_day']}")
+        remove_manual_note(s11)
+
+    # Cane: Slide 20 Loader Centres (table 1 if present)
+    lcent = rows_to_lists(man.get('loader_centres'), keys=['centre', 'loaders', 'working', 'breakdown'])
+    if lcent and len(get_tables(prs.slides[19])) > 1:
+        apply_manual_rows(get_tables(prs.slides[19])[1], lcent, start_row=1, start_col=0, clear_rest=True)
+    if lcent or rows_to_lists(man.get('loader_breakdowns'), keys=['centre', 'loader', 'date', 'hours', 'reason']):
+        remove_manual_note(prs.slides[19])
+
+    # Cane: Slide 21 Road Accidents
+    ra21 = man.get('road_accidents_21') or {}
+    ra_rows = rows_to_lists(ra21.get('rows'), keys=['sno', 'truck_no', 'date', 'location', 'reason', 'action'])
+    if ra21.get('count') or ra21.get('ratio') or ra_rows:
+        s21 = prs.slides[20]
+        if len(s21.shapes) > 4 and s21.shapes[4].has_text_frame:
+            _set_text_clear_tint(s21.shapes[4], str(ra21.get('count') or '0'))
+        if len(s21.shapes) > 7 and s21.shapes[7].has_text_frame:
+            _set_text_clear_tint(s21.shapes[7], str(ra21.get('count') or '0'))
+        if len(s21.shapes) > 10 and s21.shapes[10].has_text_frame:
+            _set_text_clear_tint(s21.shapes[10], f"{ra21.get('count') or '0'} ({ra21.get('ratio') or '-'})")
+        if len(s21.shapes) > 13 and s21.shapes[13].has_text_frame:
+            _set_text_clear_tint(s21.shapes[13], '-')
+        tbls = get_tables(s21)
+        if ra_rows and tbls:
+            apply_manual_rows(tbls[-1], ra_rows, start_row=1, start_col=0, clear_rest=True)
+        remove_manual_note(s21)
+
+    # Cane: Slide 22 Call Centre %
+    if man.get('call_centre_pct'):
+        s22 = prs.slides[21]
+        if len(s22.shapes) > 9 and s22.shapes[9].has_text_frame:
+            _set_text_clear_tint(s22.shapes[9], str(man['call_centre_pct']))
+        remove_manual_note(s22)
+
+    # Cane: Slide 24 Autumn Planting
+    ap_rows = rows_to_lists(man.get('autumn_planting'), keys=['zone', 'target_ha', 'lw_ha', 'cw_ha', 'todate_ha', 'pct'])
+    if ap_rows:
+        s24 = prs.slides[23]
+        tbls = get_tables(s24)
+        if tbls:
+            apply_manual_rows(tbls[-1], [[r[0], r[1], r[4], r[5]] for r in ap_rows], start_row=1, start_col=0)
+            remove_manual_note(s24)
+
+    # Photo Slides Captions / Headings (Slides 25, 29, 30, 43, 44, 74, 86, 87)
+    caps = man.get('captions') or {}
+    s25_cap = caps.get('slide25') or man.get('slide25_till')
+    if s25_cap:
+        for sh in prs.slides[24].shapes:
+            if sh.has_text_frame and ('Till' in sh.text_frame.text or 'Ganna' in sh.text_frame.text):
+                _set_text_clear_tint(sh, str(s25_cap))
+                break
+    for s_idx, c_key in [(28, 'slide29'), (29, 'slide30')]:
+        if caps.get(c_key):
+            sl = prs.slides[s_idx]
+            if len(sl.shapes) > 1 and sl.shapes[1].has_text_frame:
+                _set_text_clear_tint(sl.shapes[1], str(caps[c_key]))
+            remove_manual_note(sl)
+    for s_idx, c_key in [(42, 'slide43'), (43, 'slide44')]:
+        sl = prs.slides[s_idx]
+        if len(sl.shapes) > 0 and sl.shapes[0].has_text_frame:
+            if caps.get(c_key):
+                _set_text_clear_tint(sl.shapes[0], str(caps[c_key]))
+            else:
+                set_shape_text(sl.shapes[0], 'TBD (Enter heading in Modal -> Engineering)')
+                tint_shape(sl.shapes[0], 'modal')
+    if caps.get('slide74') and len(prs.slides[73].shapes) > 0 and prs.slides[73].shapes[0].has_text_frame:
+        _set_text_clear_tint(prs.slides[73].shapes[0], str(caps['slide74']))
+    for s_idx, c_key in [(85, 'slide86'), (86, 'slide87')]:
+        if caps.get(c_key):
+            for sh in prs.slides[s_idx].shapes:
+                if sh.has_text_frame and 'TBT' in sh.text_frame.text:
+                    _set_text_clear_tint(sh, str(caps[c_key]))
+                    break
+
+    # Cane: Slide 27 Saksham App Queries
+    sq_rows = rows_to_lists(man.get('saksham_queries'), keys=['category', 'received', 'resolved', 'pending', 'remarks'])
+    if sq_rows:
+        s27 = prs.slides[26]
+        tbls = get_tables(s27)
+        if tbls:
+            apply_manual_rows(tbls[-1], [[r[0], r[1], r[2], r[3]] for r in sq_rows], start_row=1, start_col=0)
+            remove_manual_note(s27)
+
+    # Engineering: Slides 36 & 37 (Dynamic charts from DigiLog + Modal stoppages)
+    dmr_td = d['dmr']['td']
+    dmr_ly_td = d['dmr']['lyTd']
+    dmr_mtd = d['dmr']['mtd']
+    td_days = max(int(dmr_td.get('days') or 1), 1)
+    ly_td_days = max(int(dmr_ly_td.get('days') or 1), 1)
+    mtd_days = max(int(dmr_mtd.get('days') or 1), 1)
+    s36_chs = get_charts(prs.slides[35])
+    if len(s36_chs) >= 2:
+        ly_tot = float(dmr_ly_td.get('crush_qtl') or 0)
+        ty_tot = float(dmr_td.get('crush_qtl') or 0)
+        ty_mtd = float(dmr_mtd.get('crush_qtl') or 0)
+        update_chart(s36_chs[0], ['Total Crush - TD', 'Total Crush - MTD'], [
+            ('25-26', [ly_tot, ly_tot]), ('26-27', [ty_tot, ty_mtd]),
+        ])
+        update_chart(s36_chs[1], ['Avg Crush - TD', 'Avg Crush - MTD'], [
+            ('25-26', [round(ly_tot / ly_td_days, 0), round(ly_tot / ly_td_days, 0)]),
+            ('26-27', [round(ty_tot / td_days, 0), round(ty_mtd / mtd_days, 0)]),
+        ])
+    s37_chs = get_charts(prs.slides[36])
+    eu37 = man.get('engg_unlogged_38_39') or {}
+    if len(s37_chs) >= 3:
+        pl_h = safe_float(eu37.get('planned_stop_hrs'))
+        fc_h = safe_float(eu37.get('forced_stop_hrs'))
+        tot_h_ty = round(pl_h + fc_h, 2) if (pl_h or fc_h) else safe_float(d['mill'].get('hrsTD'))
+        ly_h = safe_float(d['mill'].get('hrsLYTD'))
+        update_chart(s37_chs[0], ['Stoppage (Hrs)', 'Planned (Hrs)', 'Forced (Hrs)'], [
+            ('25-26', [ly_h, 0.0, ly_h]), ('26-27', [tot_h_ty, pl_h, fc_h]),
+        ])
+        update_chart(s37_chs[1], ['Bagasse Moisture', 'DMF (%)', 'ME (%)', 'RME (%)'], [
+            ('25-26', [safe_float(dmr_ly_td.get('bag_moist')), safe_float(dmr_ly_td.get('dmf')), safe_float(dmr_ly_td.get('me')), safe_float(dmr_ly_td.get('rme'))]),
+            ('26-27', [safe_float(dmr_td.get('bag_moist')), safe_float(dmr_td.get('dmf')), safe_float(dmr_td.get('me')), safe_float(dmr_td.get('rme'))]),
+        ])
+        update_chart(s37_chs[2], ['Bag Pol (%)'], [
+            ('25-26', [safe_float(dmr_ly_td.get('bag_pol'))]), ('26-27', [safe_float(dmr_td.get('bag_pol'))]),
+        ])
+
+    # Engineering: Slides 32 & 33 Commentary
+    ec = man.get('engg_commentary') or {}
+    if ec.get('s32'):
+        for sh in prs.slides[31].shapes:
+            if sh.has_text_frame and 'TBD' in sh.text_frame.text:
+                _set_text_clear_tint(sh, str(ec['s32']))
+                break
+    s33_notes = [ec.get(k) for k in ('s33_1', 's33_2', 's33_3', 's33_4') if ec.get(k)]
+    if s33_notes:
+        tbd_shapes = [sh for sh in prs.slides[32].shapes if sh.has_text_frame and 'TBD' in sh.text_frame.text]
+        for sh, txt in zip(tbd_shapes, s33_notes):
+            _set_text_clear_tint(sh, str(txt))
+
+    # Engineering: Slide 35 Season Comparison
+    esc = man.get('engg_season_comp') or {}
+    esc_rows = rows_to_lists(esc.get('rows'), keys=['kpi', 's24_25', 's25_26', 's26_27'])
+    if esc_rows or esc.get('s35_note'):
+        s35 = prs.slides[34]
+        if esc.get('s35_note') and len(s35.shapes) > 3 and s35.shapes[3].has_text_frame:
+            _set_text_clear_tint(s35.shapes[3], str(esc['s35_note']))
+        tbls = get_tables(s35)
+        if esc_rows and tbls:
+            for r_idx, r in enumerate(esc_rows, start=1):
+                if r_idx < len(tbls[0].rows) and r[3]:
+                    set_cell_text(tbls[0].cell(r_idx, 3), r[3])
+            for r_idx in range(1, len(tbls[0].rows)):
+                if tbls[0].cell(r_idx, 3).text.strip() == 'TBD':
+                    set_cell_text(tbls[0].cell(r_idx, 3), '-')
+        remove_manual_note(s35)
+
+    # Engineering: Slides 38 & 39 Unlogged Milling & Utility Metrics
+    eu = man.get('engg_unlogged_38_39') or {}
+    if any(eu.get(k) for k in ('hrs_util_pct', 'planned_stop_hrs', 'forced_stop_hrs', 'cap_util_excl_pct', 'cap_util_incl_pct', 'steam_kg_qtl', 'power_kw_tc', 'lubricant_kg', 'crush_rate_excl')):
+        s38 = prs.slides[37]
+        t38 = get_tables(s38)[0] if get_tables(s38) else None
+        if t38:
+            for ri, key in [(2, 'hrs_util_pct'), (4, 'planned_stop_hrs'), (5, 'forced_stop_hrs'), (6, 'cap_util_excl_pct'), (7, 'cap_util_incl_pct'), (12, 'steam_kg_qtl'), (13, 'power_kw_tc'), (14, 'lubricant_kg')]:
+                if eu.get(key) and ri < len(t38.rows):
+                    for ci in (4, 5, 6, 7):
+                        set_cell_text(t38.cell(ri, ci), eu[key] if ci == 4 else '-')
+            remove_manual_note(s38)
+        s39 = prs.slides[38]
+        t39 = get_tables(s39)[0] if get_tables(s39) else None
+        if t39:
+            tot_stop = round(safe_float(eu.get('planned_stop_hrs')) + safe_float(eu.get('forced_stop_hrs')), 2)
+            for ri, val in [(7, eu.get('crush_rate_excl')), (8, eu.get('cap_util_excl_pct')), (9, str(tot_stop) if tot_stop else '-'), (10, eu.get('planned_stop_hrs')), (11, eu.get('forced_stop_hrs')), (22, eu.get('lubricant_kg')), (23, eu.get('power_kw_tc')), (24, eu.get('steam_kg_qtl'))]:
+                if val and ri < len(t39.rows):
+                    set_cell_text(t39.cell(ri, 4), val)
+            remove_manual_note(s39)
+
+    # Engineering: Slide 45 Major Stoppages
+    es45 = rows_to_lists(man.get('engg_stoppages_45'), keys=['date', 'station', 'equipment', 'duration_min', 'reason', 'action'])
+    if es45:
+        s45 = prs.slides[44]
+        tbls = get_tables(s45)
+        if tbls:
+            apply_manual_rows(tbls[0], es45, start_row=1, start_col=0, clear_rest=True)
+            for ri in range(1, len(tbls[0].rows)):
+                for ci in range(len(tbls[0].columns)):
+                    if tbls[0].cell(ri, ci).text.strip() == 'TBD':
+                        set_cell_text(tbls[0].cell(ri, ci), '-')
+            remove_manual_note(s45)
+
+    # Engineering: Slide 46 Long Delivery Items
+    if man.get('long_delivery_46'):
+        s46 = prs.slides[45]
+        if len(s46.shapes) > 3 and s46.shapes[3].has_text_frame:
+            _set_text_clear_tint(s46.shapes[3], str(man['long_delivery_46']))
+        remove_manual_note(s46)
+
+    # Production & QC: Slide 50 rows & LW/TD Steam/Power
+    p50 = rows_to_lists(man.get('prod_50_rows'), keys=['kpi', 'lw', 'cw', 'todate'])
+    p50_sp = man.get('prod_50_steam_power') or {}
+    if p50 or any(p50_sp.get(k) for k in ('stm_qtl_lw', 'stm_qtl_td', 'stm_cane_lw', 'stm_cane_td', 'pwr_t_lw', 'pwr_t_td')):
+        s50 = prs.slides[49]
+        tbls = get_tables(s50)
+        if tbls:
+            if p50:
+                apply_manual_rows(tbls[0], [[r[1], r[2], r[3]] for r in p50], start_row=4, start_col=2)
+            for ri, lw_k, td_k in [(8, 'stm_qtl_lw', 'stm_qtl_td'), (9, 'stm_cane_lw', 'stm_cane_td'), (10, 'pwr_t_lw', 'pwr_t_td')]:
+                if ri < len(tbls[0].rows):
+                    if p50_sp.get(lw_k): set_cell_text(tbls[0].cell(ri, 3), p50_sp[lw_k])
+                    if p50_sp.get(td_k): set_cell_text(tbls[0].cell(ri, 4), p50_sp[td_k])
+            for ri in (4, 5, 7):
+                for ci in (2, 3, 4):
+                    if ri < len(tbls[0].rows) and tbls[0].cell(ri, ci).text.strip() == 'TBD':
+                        set_cell_text(tbls[0].cell(ri, ci), '-')
+            remove_manual_note(s50)
+
+    # Production & QC: Slide 52 Projections & Grade Mix
+    p52 = man.get('prod_52') or {}
+    p52_vals = [p52.get(k) for k in ('proj_crush', 'proj_recovery', 'proj_sugar', 'm31_pct', 's31_pct', 'remarks') if p52.get(k)]
+    if p52_vals:
+        s52 = prs.slides[51]
+        for idx, val in zip((4, 7, 9, 12, 15, 17), p52_vals):
+            if idx < len(s52.shapes) and s52.shapes[idx].has_text_frame:
+                _set_text_clear_tint(s52.shapes[idx], str(val))
+        m31 = safe_float(p52.get('m31_pct'), 50.0)
+        s31 = safe_float(p52.get('s31_pct'), 50.0)
+        s52_chs = get_charts(s52)
+        if len(s52_chs) >= 2:
+            update_chart(s52_chs[0], ['M', 'S'], [('Plan', [m31, s31])])
+            update_chart(s52_chs[1], ['L', 'M', 'S', 'Pharma'], [('Plan', [10.0, m31, s31, 10.0])])
+        remove_manual_note(s52)
+
+    # Production & QC: Slides 54 & 55 Sugar House Summary
+    p54 = man.get('prod_54_55') or {}
+    if any(p54.get(k) for k in ('molasses_stock', 'b_heavy', 'c_heavy', 'nov26_val', 'remarks')):
+        s54 = prs.slides[53]
+        for idx, key in [(9, 'molasses_stock'), (11, 'b_heavy'), (13, 'c_heavy')]:
+            if p54.get(key) and idx < len(s54.shapes) and s54.shapes[idx].has_text_frame:
+                _set_text_clear_tint(s54.shapes[idx], str(p54[key]))
+        nv = safe_float(p54.get('nov26_val'), 0.0)
+        for s_idx, vals in [(53, [p54.get('molasses_stock') or '-', p54.get('b_heavy') or '-', p54.get('c_heavy') or '-', p54.get('nov26_val') or '-']),
+                            (54, [p54.get('b_heavy') or '-', p54.get('c_heavy') or '-', p54.get('nov26_val') or '-', p54.get('molasses_stock') or '-', p54.get('remarks') or '-'])]:
+            stbls = get_tables(prs.slides[s_idx])
+            if stbls:
+                for ri in range(1, len(stbls[0].rows)):
+                    v = vals[ri - 1] if (ri - 1) < len(vals) else '-'
+                    set_cell_text(stbls[0].cell(ri, 2), v)
+        s55 = prs.slides[54]
+        for idx, val in zip((27, 36, 41, 50), [p54.get('molasses_stock'), p54.get('b_heavy'), p54.get('c_heavy'), p54.get('remarks')]):
+            if val and idx < len(s55.shapes) and s55.shapes[idx].has_text_frame:
+                _set_text_clear_tint(s55.shapes[idx], str(val))
+        s54_chs = get_charts(s54)
+        if s54_chs and nv > 0:
+            update_chart(s54_chs[0], ['Total Production', 'Bagging – RS', 'Bagging – DS'], [
+                ('Nov-24', [2.11, 1.2, 0.91]), ('Nov-25', [2.5, 1.57, 0.93]), ('Nov-26', [nv, round(nv * 0.6, 2), round(nv * 0.4, 2)]),
+            ])
+        remove_manual_note(s54)
+        remove_manual_note(s55)
+
+    # Production: Slide 48 General Observations
+    p48_obs = man.get('prod_48_obs') or {}
+    s48 = prs.slides[47]
+    for sh_idx, k in [(5, 'obs1'), (21, 'obs2')]:
+        if sh_idx < len(s48.shapes) and s48.shapes[sh_idx].has_text_frame:
+            if p48_obs.get(k):
+                _set_text_clear_tint(s48.shapes[sh_idx], str(p48_obs[k]))
+            else:
+                set_shape_text(s48.shapes[sh_idx], 'TBD (Enter in Modal -> Production & QC -> Slide 48)')
+                tint_shape(s48.shapes[sh_idx], 'modal')
+
+    # Production: Slide 56 CAPEX Status (Multi-row table + total + chart + benefits)
+    s56 = prs.slides[55]
+    p56_rows = rows_to_lists(man.get('prod_56_capex'), keys=['item', 'spend', 'benefit'])
+    p56_valid = [r for r in p56_rows if str(r[1] or '').strip() or str(r[2] or '').strip()]
+    s56_chs = get_charts(s56)
+    if p56_valid:
+        tot_spend = sum(safe_float(r[1]) for r in p56_valid)
+        if len(s56.shapes) > 3 and s56.shapes[3].has_text_frame:
+            _set_text_clear_tint(s56.shapes[3], f"₹{fnum(tot_spend, 1)} L")
+        if s56_chs:
+            clear_val_axis_bounds(s56_chs[0], clear_min=True, clear_max=True)
+            update_chart(s56_chs[0], [str(r[0])[:28] for r in p56_valid[:9]], [
+                ('Utilized budget (₹ L)', [safe_float(r[1]) for r in p56_valid[:9]]),
+            ])
+        for bi, sh_idx in enumerate(range(6, 15)):
+            if sh_idx < len(s56.shapes) and s56.shapes[sh_idx].has_text_frame:
+                txt = str(p56_valid[bi][2]) if bi < len(p56_valid) else ''
+                _set_text_clear_tint(s56.shapes[sh_idx], txt)
+        remove_manual_note(s56)
+    else:
+        if len(s56.shapes) > 3 and s56.shapes[3].has_text_frame:
+            set_shape_text(s56.shapes[3], 'TBD')
+            tint_shape(s56.shapes[3], 'modal')
+        if s56_chs:
+            update_chart(s56_chs[0], ['Item 1'], [('Utilized budget (₹ L)', [0.0])])
+        for sh_idx in range(6, 15):
+            if sh_idx < len(s56.shapes) and s56.shapes[sh_idx].has_text_frame:
+                set_shape_text(s56.shapes[sh_idx], 'TBD' if sh_idx == 6 else '')
+                if sh_idx == 6: tint_shape(s56.shapes[sh_idx], 'modal')
+
+    # Production: Slides 58, 59, 61, 62 ROI Case Studies (Modal-driven; TBD when blank)
+    def _apply_roi_map(slide_idx, data_dict, mapping):
+        sl = prs.slides[slide_idx]
+        has_any = any(str(data_dict.get(k) or '').strip() for _, k in mapping)
+        for sh_idx, key in mapping:
+            if sh_idx < len(sl.shapes) and sl.shapes[sh_idx].has_text_frame:
+                val = str(data_dict.get(key) or '').strip()
+                if val:
+                    _set_text_clear_tint(sl.shapes[sh_idx], val)
+                else:
+                    set_shape_text(sl.shapes[sh_idx], 'TBD')
+                    tint_shape(sl.shapes[sh_idx], 'modal')
+        if has_any:
+            remove_manual_note(sl)
+        return has_any
+
+    p58 = man.get('prod_58_roi') or {}
+    if _apply_roi_map(57, p58, [(5, 'cane_mt'), (10, 'a1_pct'), (15, 'stm_pct'), (20, 'stm_req_mt'), (24, 'stm_saved_pct'), (28, 'stm_saved_mt'), (32, 'bag_saved_mt'), (36, 'savings_lakh'), (40, 'investment_lakh')]):
+        s58_chs = get_charts(prs.slides[57])
+        if s58_chs:
+            sv = safe_float(p58.get('stm_saved_mt'))
+            rq = max(safe_float(p58.get('stm_req_mt')) - sv, 0.0)
+            update_chart(s58_chs[0], ['Saved by second vapour', 'Still required'], [('Steam', [sv, rq])])
+
+    p59 = man.get('prod_59_roi') or {}
+    if _apply_roi_map(58, p59, [(5, 'existing_stm'), (7, 'delta_pts'), (12, 'after_stm'), (20, 'stm_saved_mt'), (24, 'bag_saved_mt'), (28, 'benefit_lakh'), (32, 'investment_lakh')]):
+        s59_chs = get_charts(prs.slides[58])
+        if s59_chs:
+            update_chart(s59_chs[0], ['Benefit / season', 'Investment'], [('₹ Lacs', [safe_float(p59.get('benefit_lakh')), safe_float(p59.get('investment_lakh'))])])
+
+    _apply_roi_map(60, man.get('prod_61_roi') or {}, [(6, 'invested'), (10, 'gross_benefit'), (15, 'net_saving'), (18, 'business_case')])
+    _apply_roi_map(61, man.get('prod_62_roi') or {}, [(6, 'bagacillo'), (9, 'sugar_loss'), (12, 'bagasse_save'), (14, 'gross_total'), (18, 'mud_ded'), (21, 'chem_cost'), (24, 'maint_cost'), (27, 'operators'), (29, 'ded_total'), (32, 'net_saving')])
+
+    # Production & QC: Slide 64 Executive Commentary
+    pc64 = man.get('power_commentary_64') or {}
+    for idx, key in [(10, 'c1'), (20, 'c2'), (31, 'c3'), (41, 'c4')]:
+        if pc64.get(key) and idx < len(prs.slides[63].shapes) and prs.slides[63].shapes[idx].has_text_frame:
+            _set_text_clear_tint(prs.slides[63].shapes[idx], str(pc64[key]))
+    if any(pc64.get(k) for k in ('c1', 'c2', 'c3', 'c4')):
+        remove_manual_note(prs.slides[63])
+
+    # QC: Slide 91 & Slide 94
+    q91 = rows_to_lists(man.get('qc_91_rows'), keys=['parameter', 'target', 'lw', 'cw', 'todate'])
+    if q91:
+        s91 = prs.slides[90]
+        tbls = get_tables(s91)
+        if tbls:
+            t91 = tbls[0]
+            apply_manual_rows(t91, [[r[3], r[4], r[2]] for r in q91], start_row=13, start_col=3)
+            for ri in [5, 9] + list(range(13, len(t91.rows))):
+                for ci in (3, 4, 5, 7, 8):
+                    if ri < len(t91.rows) and ci < len(t91.columns) and t91.cell(ri, ci).text.strip() == 'TBD':
+                        set_cell_text(t91.cell(ri, ci), '-')
+            remove_manual_note(s91)
+
+    q94 = rows_to_lists(man.get('qc_94_certs'), keys=['cert', 'implementation', 'validity', 'status', 'remarks'], ignore_keys=('cert',))
+    if q94:
+        s94 = prs.slides[93]
+        tbls = get_tables(s94)
+        if tbls:
+            apply_manual_rows(tbls[0], [[i + 1, r[0], r[1], r[2], r[3], r[4]] for i, r in enumerate(q94)], start_row=1, start_col=0, clear_rest=True)
+            remove_manual_note(s94)
+
+    # Power Plant: Slide 65 Availability & Remark
+    p65 = man.get('power_65_avail') or {}
+    p65_rows = rows_to_lists(p65.get('rows'), keys=['equipment', 'avail_pct', 'plf_pct'])
+    if p65_rows or p65.get('remark'):
+        s65 = prs.slides[64]
+        tbls = get_tables(s65)
+        if p65_rows and tbls:
+            apply_manual_rows(tbls[0], [[r[1], r[2]] for r in p65_rows], start_row=1, start_col=2)
+            if len(tbls[0].rows) > 8 and tbls[0].cell(8, 3).text.strip() == 'TBD':
+                set_cell_text(tbls[0].cell(8, 3), tbls[0].cell(8, 2).text.strip() or '-')
+        if p65.get('remark') and len(s65.shapes) > 2 and s65.shapes[2].has_text_frame:
+            _set_text_clear_tint(s65.shapes[2], str(p65['remark']))
+        remove_manual_note(s65)
+
+    # Power Plant: Slide 67 Efficiency
+    p67 = rows_to_lists(man.get('power_67_eff'), keys=['unit', 'lw_eff', 'cw_eff', 'todate_eff', 'target_eff'])
+    if p67:
+        s67 = prs.slides[66]
+        tbls = get_tables(s67)
+        if tbls:
+            apply_manual_rows(tbls[0], [[r[1], r[2], r[3], r[4]] for r in p67], start_row=6, start_col=4)
+            if len(tbls[0].rows) > 9:
+                for ci in (4, 5, 6, 7):
+                    if tbls[0].cell(9, ci).text.strip() == 'TBD':
+                        set_cell_text(tbls[0].cell(9, ci), '-')
+            remove_manual_note(s67)
+
+    # Power Plant: Slide 68 Note
+    if man.get('power_68_note'):
+        s68 = prs.slides[67]
+        if len(s68.shapes) > 7 and s68.shapes[7].has_text_frame:
+            _set_text_clear_tint(s68.shapes[7], str(man['power_68_note']))
+        remove_manual_note(s68)
+
+    # Power Plant: Slide 70 Gross SHR
+    p70 = man.get('power_70_shr') or {}
+    if any(p70.get(k) for k in ('gross_shr_lw', 'gross_shr_cw', 'gross_shr_todate', 'target_shr')):
+        s70 = prs.slides[69]
+        tbls = get_tables(s70)
+        if tbls and len(tbls[0].rows) > 6:
+            for ci, val in [(6, p70.get('gross_shr_lw')), (7, p70.get('gross_shr_cw')), (8, p70.get('gross_shr_todate'))]:
+                if val and ci < len(tbls[0].columns):
+                    set_cell_text(tbls[0].cell(6, ci), val)
+            for ci in range(2, len(tbls[0].columns)):
+                if tbls[0].cell(6, ci).text.strip() == 'TBD':
+                    set_cell_text(tbls[0].cell(6, ci), p70.get('gross_shr_cw') or '-')
+        remove_manual_note(s70)
+
+    # Power Plant: Slide 71 Bagasse LW Stock
+    bag = man.get('bagasse') or {}
+    if bag.get('lw_stock'):
+        s71 = prs.slides[70]
+        tbls = get_tables(s71)
+        if tbls and len(tbls[0].rows) > 11:
+            set_cell_text(tbls[0].cell(11, 4), bag['lw_stock'])
+
+    # Power Plant: Slide 72 Energy Saving
+    p72 = man.get('power_72_energy') or {}
+    p72_rows = rows_to_lists(p72.get('rows'), keys=['initiative', 'target_kw', 'actual_kw', 'saving_mwh'])
+    if p72_rows or any(p72.get(k) for k in ('note1', 'note2', 'note3')):
+        s72 = prs.slides[71]
+        tbls = get_tables(s72)
+        if p72_rows and tbls:
+            apply_manual_rows(tbls[0], [[r[1], r[2], r[3]] for r in p72_rows], start_row=1, start_col=1, clear_rest=True)
+        for idx, key in [(13, 'note1'), (14, 'note2'), (17, 'note3')]:
+            if p72.get(key) and idx < len(s72.shapes) and s72.shapes[idx].has_text_frame:
+                _set_text_clear_tint(s72.shapes[idx], str(p72[key]))
+        remove_manual_note(s72)
+
+    # Power Plant: Slides 74-78 Observations & Capex
+    p74 = man.get('power_74_obs') or {}
+    for idx, key in [(2, 'obs1'), (6, 'obs2'), (7, 'obs3')]:
+        if p74.get(key) and idx < len(prs.slides[73].shapes) and prs.slides[73].shapes[idx].has_text_frame:
+            _set_text_clear_tint(prs.slides[73].shapes[idx], str(p74[key]))
+    if any(p74.get(k) for k in ('obs1', 'obs2', 'obs3')):
+        remove_manual_note(prs.slides[73])
+    p75 = man.get('power_75_summary') or {}
+    for idx, key in [(7, 's1'), (8, 's2'), (9, 's3')]:
+        if p75.get(key) and idx < len(prs.slides[74].shapes) and prs.slides[74].shapes[idx].has_text_frame:
+            _set_text_clear_tint(prs.slides[74].shapes[idx], str(p75[key]))
+    if any(p75.get(k) for k in ('s1', 's2', 's3')):
+        remove_manual_note(prs.slides[74])
+    p76 = rows_to_lists(man.get('power_76_77_capex'), keys=['item', 'budget', 'actual', 'status'])
+    if p76:
+        for s_idx in (75, 76):
+            tbls = get_tables(prs.slides[s_idx])
+            if tbls:
+                apply_manual_rows(tbls[0], [[r[1], r[2], r[3]] for r in p76], start_row=1, start_col=5, clear_rest=True)
+                for ri in range(1, len(tbls[0].rows)):
+                    for ci in range(5, len(tbls[0].columns)):
+                        if tbls[0].cell(ri, ci).text.strip() == 'TBD':
+                            set_cell_text(tbls[0].cell(ri, ci), '')
+                remove_manual_note(prs.slides[s_idx])
+    p78 = rows_to_lists(man.get('power_78_capex'), keys=['item', 'actual', 'remarks'])
+    if p78:
+        s78 = prs.slides[77]
+        tbls = get_tables(s78)
+        if tbls:
+            apply_manual_rows(tbls[0], [[r[1], r[2]] for r in p78], start_row=1, start_col=5, clear_rest=True)
+            remove_manual_note(s78)
+
+    clamp_out_of_bounds_shapes(prs)
+
+
+def clamp_out_of_bounds_shapes(prs):
+    max_w = prs.slide_width
+    max_h = prs.slide_height
+    pad_x = Inches(0.15)
+    pad_y = Inches(0.05)
+    for s_idx in (7, 9, 48, 49, 52):
+        if s_idx >= len(prs.slides):
+            continue
+        for sh in prs.slides[s_idx].shapes:
+            if sh.left is None or sh.top is None or sh.width is None or sh.height is None:
+                continue
+            if sh.left < 0:
+                sh.width = max(Inches(1.0), sh.width + sh.left - pad_x)
+                sh.left = pad_x
+            if sh.left + sh.width > max_w:
+                sh.width = max(Inches(1.0), max_w - sh.left - pad_x)
+            if sh.top < 0:
+                sh.top = pad_y
+            if sh.top + sh.height > max_h:
+                sh.top = max(pad_y, max_h - sh.height - pad_y)
 
 
 def main():
