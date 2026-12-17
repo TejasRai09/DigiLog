@@ -77,7 +77,7 @@ export async function exportCaneSeasonWorkbook({
   }
 }
 
-/** Single-sheet center records for one center on Vehicle Holding 2 / Truck Transit / Truck Holding. */
+/** Single-sheet center records for one center on the logistics and center tables. */
 export async function exportCaneLogisticsRecords({
   tabId,
   from,

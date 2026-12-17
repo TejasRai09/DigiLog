@@ -19,7 +19,7 @@ export function purchyFiltersToParams(filters) {
   const params = {};
   Object.entries(filters).forEach(([key, values]) => {
     if (Array.isArray(values) && values.length) {
-      params[key] = values.join(',');
+      params[key] = values.slice();
     }
   });
   return params;
