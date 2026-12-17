@@ -73,8 +73,7 @@ const SECTION_INFO = {
   "Parchi Overrun Trend (Qtls)": "Day-by-day average overrun by vehicle type.",
   "Average Yard Holding Time": "Day-by-day average wait from Katchha Token at Yard to Gross weighment at mill gate, by vehicle type.",
   "Vehicles Exceeding Standard Holding Time": "Day-by-day count of vehicles that waited more than 8 hours in the yard.",
-  "Top 10 Centers - Cane Purchase": "Centers that bought the most cane. Bars = cane; line = average parchy size.",
-  "Bottom 10 Centers - Cane Purchase": "Centers that bought the least cane. Bars = cane; line = average parchy size.",
+  "Cane Purchase by Center": "Centers ranked by cane purchased. Columns: No. of Purchy (parchy count), Cane Purchased, Avg Parchi Size. Top 10 / Bottom 10 only change sort order.",
   "Mode wise Split": "How many vehicles were handled for each vehicle type.",
   "Vehicle Handling Trend (Mode wise)": "Day-by-day vehicle handling by vehicle type at centers.",
   "Centers with Most Vehicle Handled (Top 10)": "Top 10 centers by vehicles handled, shown by vehicle type.",
@@ -664,6 +663,248 @@ const SectionBusy = ({ dm = false, label = "Loading…", className = "" }) => (
     <p className={`text-xs font-bold ${dm ? "text-slate-400" : "text-slate-500"}`}>{label}</p>
   </div>
 );
+
+/**
+ * Shared ranked centers table (Truck Transit chrome).
+ * Top 10 / Bottom 10 only change sort order; page size 10; later pages = middle centres.
+ * columns: [{ key, label, bold?, decimals? }]
+ */
+const RankedCentersPanel = ({
+  rows = [],
+  dm = false,
+  title = "Centers",
+  subtitle,
+  compareLabel,
+  sortKey = "total",
+  topLabel = "Most",
+  bottomLabel = "Least",
+  columns = [],
+  onDownloadCenter = null,
+  downloadingCenter = null,
+}) => {
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+  const [band, setBand] = useState("top"); // top = highest sortKey first
+
+  React.useEffect(() => {
+    setQ("");
+    setPage(1);
+    setBand("top");
+  }, [rows]);
+
+  const ranked = useMemo(() => {
+    const keys = columns.map((c) => c.key);
+    const list = [...(rows || [])].map((r) => {
+      const out = { c: r.c || "—" };
+      keys.forEach((k) => { out[k] = n(r[k]); });
+      return out;
+    });
+    // Top 10 / Bottom 10 only set sort order; table still lists every center.
+    list.sort((a, b) => (band === "top" ? b[sortKey] - a[sortKey] : a[sortKey] - b[sortKey]));
+    return list.map((r, i) => ({ ...r, rank: i + 1 }));
+  }, [rows, band, sortKey, columns]);
+
+  const filtered = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    if (!query) return ranked;
+    return ranked.filter((r) => String(r.c).toLowerCase().includes(query));
+  }, [ranked, q]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize) || 1);
+  const pageSafe = Math.min(page, totalPages);
+  const pageRows = useMemo(
+    () => filtered.slice((pageSafe - 1) * pageSize, pageSafe * pageSize),
+    [filtered, pageSafe, pageSize],
+  );
+
+  const cardCls = dm ? "bg-slate-900 border-slate-800" : "bg-white border-slate-200";
+  const leaderboardTitle = band === "top" ? `Top 10 · ${topLabel}` : `Bottom 10 · ${bottomLabel}`;
+  const leaderboardSub = band === "top"
+    ? "All centers · highest first"
+    : "All centers · lowest first";
+
+  const fmtCell = (col, val) => {
+    if (col.decimals != null) {
+      return Number(val).toLocaleString("en-IN", {
+        minimumFractionDigits: col.decimals,
+        maximumFractionDigits: col.decimals,
+      });
+    }
+    return Number(val).toLocaleString("en-IN");
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500 shrink-0"><Trophy className="w-4 h-4" /></span>
+          <div className="min-w-0">
+            <p className={`text-xs font-black uppercase tracking-wider ${dm ? "text-white" : "text-slate-900"}`}>
+              {title}
+            </p>
+            <p className="text-[10px] text-slate-500 truncate">
+              {leaderboardTitle}
+              {subtitle ? ` · ${subtitle}` : ""}
+              {compareLabel ? ` · vs ${compareLabel}` : ""}
+            </p>
+            <p className={`text-[10px] font-medium ${dm ? "text-slate-300" : "text-slate-600"}`}>{leaderboardSub}</p>
+          </div>
+        </div>
+      </div>
+
+      <div className={`rounded-2xl border ${cardPopCls(dm)} overflow-hidden ${cardCls}`}>
+        <div className={`p-3 sm:p-4 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${dm ? "border-slate-800" : "border-slate-100"}`}>
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setPage(1); }}
+              placeholder="Search center name…"
+              className={`w-full pl-9 pr-3 py-2 rounded-xl text-sm border outline-none focus:ring-2 focus:ring-indigo-500
+                ${dm ? "bg-slate-800 border-slate-700 text-white" : "bg-slate-50 border-slate-200 text-slate-800"}`}
+            />
+          </div>
+          <div className={`flex items-center gap-0.5 p-1 rounded-xl ${dm ? "bg-slate-800" : "bg-slate-100"}`}>
+            {[
+              { id: "top", label: "Top 10" },
+              { id: "bottom", label: "Bottom 10" },
+            ].map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => { setBand(b.id); setPage(1); }}
+                className={`px-2.5 py-1.5 text-[10px] font-bold rounded-lg transition whitespace-nowrap
+                  ${band === b.id
+                    ? (dm ? "bg-emerald-600 text-white shadow-sm" : "bg-emerald-600 text-white shadow-sm")
+                    : (dm ? "text-slate-400 hover:text-white" : "text-slate-600 hover:text-slate-900")}`}
+              >
+                {b.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
+          <table className="w-full text-left border-collapse">
+            <thead className="sticky top-0 z-10">
+              <tr className={`text-[10px] font-black uppercase tracking-wider border-b
+                ${dm ? "bg-slate-800/90 text-slate-400 border-slate-800" : "bg-slate-50/95 text-slate-500 border-slate-200"}`}>
+                <th className="py-3 px-4">Rank</th>
+                <th className="py-3 px-4">Center</th>
+                {columns.map((col) => (
+                  <th key={col.key} className="py-3 px-4 text-right">
+                    <span className="inline-flex items-center justify-end gap-1">
+                      {col.label}
+                      {col.info ? <InfoTip text={col.info} dm={dm} /> : null}
+                    </span>
+                  </th>
+                ))}
+                {onDownloadCenter ? <th className="py-3 px-4 text-center">Excel</th> : null}
+              </tr>
+            </thead>
+            <tbody className={`divide-y text-[12px] ${dm ? "divide-slate-800 text-slate-300" : "divide-slate-100 text-slate-700"}`}>
+              {!pageRows.length ? (
+                <tr><td colSpan={(onDownloadCenter ? 3 : 2) + columns.length} className="text-center py-12 text-slate-400">No centers matching filters</td></tr>
+              ) : pageRows.map((item) => (
+                <tr key={`${item.rank}-${item.c}`}
+                  className={`transition ${dm ? "hover:bg-slate-800/50" : "hover:bg-slate-50/80"}`}>
+                  <td className="py-3 px-4"><LogisticsRank rank={item.rank} sequential /></td>
+                  <td className="py-3 px-4">
+                    <div className={`font-bold ${dm ? "text-white" : "text-slate-900"}`}>{item.c}</div>
+                    <div className="text-[10px] text-slate-400">
+                      Rank {item.rank}
+                      {band === "top" ? " · Top 10 order" : " · Bottom 10 order"}
+                    </div>
+                  </td>
+                  {columns.map((col) => {
+                    const val = item[col.key];
+                    const isBold = col.bold || col.key === sortKey;
+                    return (
+                      <td
+                        key={col.key}
+                        className={`py-3 px-4 text-right tabular-nums ${val === 0 ? "text-slate-400" : ""} ${
+                          isBold ? `font-bold ${dm ? "text-slate-100" : "text-slate-900"}` : ""
+                        }`}
+                      >
+                        {fmtCell(col, val)}
+                      </td>
+                    );
+                  })}
+                  {onDownloadCenter ? (
+                    <td className="py-3 px-4 text-center">
+                      <button
+                        type="button"
+                        title={`Download Excel for ${item.c}`}
+                        disabled={Boolean(downloadingCenter)}
+                        onClick={() => onDownloadCenter({ name: item.c })}
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-[10px] font-black transition disabled:opacity-50
+                          ${dm
+                            ? "border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700"
+                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+                      >
+                        {downloadingCenter === item.c
+                          ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          : <Download className="w-3.5 h-3.5" />}
+                      </button>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className={`p-3 border-t flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] ${dm ? "border-slate-800 text-slate-400" : "border-slate-100 text-slate-500"}`}>
+          <div className="flex items-center gap-2">
+            <span>Rows</span>
+            <select
+              value={pageSize}
+              disabled
+              className={`rounded-lg px-2 py-1 border ${dm ? "bg-slate-800 border-slate-700" : "bg-slate-50 border-slate-200"}`}
+            >
+              <option value={10}>10</option>
+            </select>
+            <span>
+              Showing {filtered.length ? (pageSafe - 1) * pageSize + 1 : 0}
+              –{Math.min(pageSafe * pageSize, filtered.length)} of {filtered.length}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={pageSafe <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className={`px-2.5 py-1.5 rounded-lg border disabled:opacity-40 ${dm ? "border-slate-700 bg-slate-800" : "border-slate-200 bg-white"}`}>
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className={`font-semibold ${dm ? "text-slate-200" : "text-slate-700"}`}>Page {pageSafe} / {totalPages}</span>
+            <button type="button" disabled={pageSafe >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className={`px-2.5 py-1.5 rounded-lg border disabled:opacity-40 ${dm ? "border-slate-700 bg-slate-800" : "border-slate-200 bg-white"}`}>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const VEHICLE_RANK_COLUMNS = [
+  { key: "m18", label: "18 QCART" },
+  { key: "m36", label: "36 QTROLLY" },
+  { key: "m45", label: "45 QTROLLY" },
+  { key: "m63", label: "63 QTROLLY" },
+  { key: "total", label: "Total", bold: true },
+];
+
+const PURCHASE_RANK_COLUMNS = [
+  { key: "noOfPurchy", label: "No. of Purchy" },
+  { key: "cane", label: "Cane Purchased (Qtls)", bold: true },
+  {
+    key: "avgParchi",
+    label: "Avg Parchi Size",
+    decimals: 1,
+    info: "Average cane per purchy at that center.\nFormula: Cane Purchased (Qtls) ÷ No. of Purchy\n(= SUM(cane_qty_qtls) ÷ COUNT(purchy_no))",
+  },
+];
 
 /** Shared Logistics Command panel for the three SLA tabs. rows: [{name,time,volume,mode?}] */
 /** Compare strip under logistics top KPIs (same pattern as BiKpiCard). */
@@ -1725,8 +1966,7 @@ function normalizeLiveData(data) {
     procurementFlow: arr(data.procurementFlow),
     gateYard: arr(data.gateYard),
     gateMill: arr(data.gateMill),
-    topCenters: arr(data.topCenters),
-    bottomCenters: arr(data.bottomCenters),
+    centersPurchase: arr(data.centersPurchase),
     dbRows: arr(data.dbRows),
     vehiclesByMode: arr(data.vehiclesByMode),
     overrunTrend: arr(data.overrunTrend),
@@ -1747,8 +1987,7 @@ function normalizeLiveData(data) {
     truckHoldByCenter: arr(data.truckHoldByCenter),
     truckHoldSummary: data.truckHoldSummary ? normalizeRow(data.truckHoldSummary) : data.truckHoldSummary,
     centerSidebar: data.centerSidebar ? normalizeRow(data.centerSidebar) : data.centerSidebar,
-    topCentersVehicles: arr(data.topCentersVehicles),
-    bottomCentersVehicles: arr(data.bottomCentersVehicles),
+    centersVehicles: arr(data.centersVehicles),
     centerVehiclesByMode: arr(data.centerVehiclesByMode),
     filterOptions: data.filterOptions || { modes: [], centers: [] },
     dateRange: data.dateRange || null,
@@ -2152,10 +2391,8 @@ export default function CanePerformanceDashboard(){
         ? { ...(prev.centerSidebar || {}), ...next.centerSidebar }
         : prev.centerSidebar,
       cntOverruns: list(next.cntOverruns, prev.cntOverruns),
-      topCenters: list(next.topCenters, prev.topCenters),
-      bottomCenters: list(next.bottomCenters, prev.bottomCenters),
-      topCentersVehicles: list(next.topCentersVehicles, prev.topCentersVehicles),
-      bottomCentersVehicles: list(next.bottomCentersVehicles, prev.bottomCentersVehicles),
+      centersPurchase: list(next.centersPurchase, prev.centersPurchase),
+      centersVehicles: list(next.centersVehicles, prev.centersVehicles),
       centerPurchaseTrend: list(next.centerPurchaseTrend, prev.centerPurchaseTrend),
       centerModePie: list(next.centerModePie, prev.centerModePie),
       centerOverrunTrend: list(next.centerOverrunTrend, prev.centerOverrunTrend),
@@ -3385,16 +3622,6 @@ export default function CanePerformanceDashboard(){
             });
             return Object.values(byDate);
           })();
-          const topCenters = (liveData?.topCenters || []).map((x) => ({
-            c: String(x.c || "").substring(0, 12),
-            q: n(x.cane),
-            a: n(x.avgParchi),
-          }));
-          const bottomCenters = (liveData?.bottomCenters || []).map((x) => ({
-            c: String(x.c || "").substring(0, 12),
-            q: n(x.cane),
-            a: n(x.avgParchi),
-          }));
           const avgOverrun = (() => {
             const list = liveData?.cntOverruns || [];
             if (!list.length) return null;
@@ -3630,106 +3857,19 @@ export default function CanePerformanceDashboard(){
               </div>
             </div>
 
-            {/* Top / Bottom centers — stacked like reference */}
-            <div className="flex flex-col gap-4">
-              <Gate1Panel
-                title="Top 10 Centers - Cane Purchase"
-                subtitle={rangeLabel}
-                compareLabel={kpiCompareLabel}
-                dm={dm}
-                className="min-h-[300px]"
-                bodyClassName="px-2 pb-3 pt-1"
-                onExpand={() => openChart({
-                  title: "Top 10 Centers - Cane Purchase",
-                  data: topCenters,
-                  csvColumns: [
-                    { key: "c", label: "Center" },
-                    { key: "q", label: "Cane Purchased (Qtls)" },
-                    { key: "a", label: "Avg Parchi Size" },
-                  ],
-                  plot: (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart data={topCenters} margin={{ top: 18, right: 12, left: 0, bottom: 8 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={softGrid} />
-                        <XAxis dataKey="c" tickLine={false} axisLine={false} tick={softTick} dy={8} angle={-25} textAnchor="end" height={54} interval={0} />
-                        <YAxis yAxisId="left" tickFormatter={(v) => (v / 1000).toFixed(0) + "K"} tickLine={false} axisLine={false} tick={softTick} width={40} />
-                        <YAxis yAxisId="right" orientation="right" tickLine={false} axisLine={false} tick={softTick} width={36} />
-                        <Tooltip {...TT(dm)} />
-                        <Legend verticalAlign="top" height={28} iconType="circle" wrapperStyle={{ fontSize: 10 }} />
-                        <Bar yAxisId="left" dataKey="q" name="Cane Purchased (Qtls)" fill="#f4c7c3" radius={[4, 4, 0, 0]} barSize={28} />
-                        <Line yAxisId="right" type="monotone" dataKey="a" name="Avg Parchi Size" stroke="#000080" strokeWidth={2} dot={{ r: 3.5, fill: "#000080", strokeWidth: 0 }} />
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  ),
-                })}
-              >
-                <ResponsiveContainer width="100%" height={260}>
-                  <ComposedChart data={topCenters} margin={{ top: 18, right: 12, left: 0, bottom: 8 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={softGrid} />
-                    <XAxis dataKey="c" tickLine={false} axisLine={false} tick={softTick} dy={8} angle={-25} textAnchor="end" height={54} interval={0} />
-                    <YAxis yAxisId="left" tickFormatter={(v) => (v / 1000).toFixed(0) + "K"} tickLine={false} axisLine={false} tick={softTick} width={40} />
-                    <YAxis yAxisId="right" orientation="right" tickLine={false} axisLine={false} tick={softTick} width={36} />
-                    <Tooltip {...TT(dm)} />
-                    <Legend verticalAlign="top" height={28} iconType="circle" wrapperStyle={{ fontSize: 10 }} />
-                    <Bar yAxisId="left" dataKey="q" name="Cane Purchased (Qtls)" fill="#f4c7c3" radius={[4, 4, 0, 0]} barSize={28}>
-                      <LabelList dataKey="q" position="insideBottom" formatter={(v) => (n(v) >= 1000 ? (n(v) / 1000).toFixed(0) + "K" : n(v))} style={{ fontSize: 9, fontWeight: 700, fill: "#7f1d1d" }} />
-                    </Bar>
-                    <Line yAxisId="right" type="monotone" dataKey="a" name="Avg Parchi Size" stroke="#000080" strokeWidth={2} dot={{ r: 3.5, fill: "#000080", strokeWidth: 0 }}>
-                      <LabelList dataKey="a" position="top" formatter={(v) => Math.round(n(v))} style={{ fontSize: 10, fontWeight: 700, fill: "#000080" }} />
-                    </Line>
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </Gate1Panel>
-
-              <Gate1Panel
-                title="Bottom 10 Centers - Cane Purchase"
-                subtitle={rangeLabel}
-                compareLabel={kpiCompareLabel}
-                dm={dm}
-                className="min-h-[300px]"
-                bodyClassName="px-2 pb-3 pt-1"
-                onExpand={() => openChart({
-                  title: "Bottom 10 Centers - Cane Purchase",
-                  data: bottomCenters,
-                  csvColumns: [
-                    { key: "c", label: "Center" },
-                    { key: "q", label: "Cane Purchased (Qtls)" },
-                    { key: "a", label: "Avg Parchi Size" },
-                  ],
-                  plot: (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart data={bottomCenters} margin={{ top: 18, right: 12, left: 0, bottom: 8 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={softGrid} />
-                        <XAxis dataKey="c" tickLine={false} axisLine={false} tick={softTick} dy={8} angle={-25} textAnchor="end" height={54} interval={0} />
-                        <YAxis yAxisId="left" tickFormatter={(v) => (v / 1000).toFixed(0) + "K"} tickLine={false} axisLine={false} tick={softTick} width={40} />
-                        <YAxis yAxisId="right" orientation="right" tickLine={false} axisLine={false} tick={softTick} width={36} />
-                        <Tooltip {...TT(dm)} />
-                        <Legend verticalAlign="top" height={28} iconType="circle" wrapperStyle={{ fontSize: 10 }} />
-                        <Bar yAxisId="left" dataKey="q" name="Cane Purchased (Qtls)" fill="#f4c7c3" radius={[4, 4, 0, 0]} barSize={28} />
-                        <Line yAxisId="right" type="monotone" dataKey="a" name="Avg Parchi Size" stroke="#000080" strokeWidth={2} dot={{ r: 3.5, fill: "#000080", strokeWidth: 0 }} />
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  ),
-                })}
-              >
-                <ResponsiveContainer width="100%" height={260}>
-                  <ComposedChart data={bottomCenters} margin={{ top: 18, right: 12, left: 0, bottom: 8 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={softGrid} />
-                    <XAxis dataKey="c" tickLine={false} axisLine={false} tick={softTick} dy={8} angle={-25} textAnchor="end" height={54} interval={0} />
-                    <YAxis yAxisId="left" tickFormatter={(v) => (v / 1000).toFixed(0) + "K"} tickLine={false} axisLine={false} tick={softTick} width={40} />
-                    <YAxis yAxisId="right" orientation="right" tickLine={false} axisLine={false} tick={softTick} width={36} />
-                    <Tooltip {...TT(dm)} />
-                    <Legend verticalAlign="top" height={28} iconType="circle" wrapperStyle={{ fontSize: 10 }} />
-                    <Bar yAxisId="left" dataKey="q" name="Cane Purchased (Qtls)" fill="#f4c7c3" radius={[4, 4, 0, 0]} barSize={28}>
-                      <LabelList dataKey="q" position="insideBottom" formatter={(v) => (n(v) >= 1000 ? (n(v) / 1000).toFixed(0) + "K" : n(v))} style={{ fontSize: 9, fontWeight: 700, fill: "#7f1d1d" }} />
-                    </Bar>
-                    <Line yAxisId="right" type="monotone" dataKey="a" name="Avg Parchi Size" stroke="#000080" strokeWidth={2} dot={{ r: 3.5, fill: "#000080", strokeWidth: 0 }}>
-                      <LabelList dataKey="a" position="top" formatter={(v) => Math.round(n(v))} style={{ fontSize: 10, fontWeight: 700, fill: "#000080" }} />
-                    </Line>
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </Gate1Panel>
-            </div>
+            <RankedCentersPanel
+              title="Cane Purchase by Center"
+              rows={liveData?.centersPurchase}
+              dm={dm}
+              subtitle={rangeLabel}
+              compareLabel={kpiCompareLabel}
+              sortKey="cane"
+              topLabel="Most cane"
+              bottomLabel="Least cane"
+              columns={PURCHASE_RANK_COLUMNS}
+              onDownloadCenter={handleLogisticsCenterDownload}
+              downloadingCenter={recordsDownloadingCenter}
+            />
             </>
             )}
           </div>
@@ -3805,40 +3945,6 @@ export default function CanePerformanceDashboard(){
             const prefix = String(full).split(/\s+/)[0];
             return priorVehiclesByMode[prefix];
           };
-
-          const SoftTable = ({ title, rows }) => (
-            <Gate1Panel title={title} subtitle={rangeLabel} compareLabel={kpiCompareLabel} dm={dm} className="min-h-[280px]" bodyClassName="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-[11px] text-center">
-                  <thead className={`uppercase text-[9.5px] tracking-wider ${dm ? "bg-slate-800/50 text-slate-400 border-b border-slate-700" : "bg-slate-50 text-slate-500 border-b border-slate-100"}`}>
-                    <tr>
-                      <th className="px-3 py-2.5 text-left font-semibold">Center</th>
-                      <th className="px-2 py-2.5 font-semibold">18 QCART</th>
-                      <th className="px-2 py-2.5 font-semibold">36 QTROLLY</th>
-                      <th className="px-2 py-2.5 font-semibold">45 QTROLLY</th>
-                      <th className="px-2 py-2.5 font-semibold">63 QTROLLY</th>
-                      <th className="px-2 py-2.5 font-semibold">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className={`divide-y ${dm ? "divide-slate-800" : "divide-slate-100"}`}>
-                    {(rows || []).map((r, i) => (
-                      <tr key={i} className={`transition-colors ${dm ? "hover:bg-slate-800/40" : "hover:bg-slate-50"}`}>
-                        <td className={`px-3 py-2 text-left font-semibold ${dm ? "text-slate-200" : "text-slate-700"}`}>{r.c}</td>
-                        <td className="px-2 py-2 tabular-nums">{n(r.m18).toLocaleString("en-IN")}</td>
-                        <td className="px-2 py-2 tabular-nums">{n(r.m36).toLocaleString("en-IN")}</td>
-                        <td className="px-2 py-2 tabular-nums">{n(r.m45).toLocaleString("en-IN")}</td>
-                        <td className="px-2 py-2 tabular-nums">{n(r.m63).toLocaleString("en-IN")}</td>
-                        <td className={`px-2 py-2 font-bold tabular-nums ${dm ? "text-slate-100" : "text-slate-900"}`}>{n(r.total).toLocaleString("en-IN")}</td>
-                      </tr>
-                    ))}
-                    {!(rows || []).length && (
-                      <tr><td colSpan={6} className="px-3 py-8 text-slate-400">No data for selected range</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </Gate1Panel>
-          );
 
           return (
           <div className="flex flex-col gap-4">
@@ -3973,11 +4079,19 @@ export default function CanePerformanceDashboard(){
               </Gate1Panel>
             </div>
 
-            {/* Top / Least center tables */}
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-              <SoftTable title="Centers with Most Vehicle Handled (Top 10)" rows={liveData?.topCentersVehicles} />
-              <SoftTable title="Centers with Least Vehicle Handled (Top 10)" rows={liveData?.bottomCentersVehicles} />
-            </div>
+            <RankedCentersPanel
+              title="Vehicle Handled by Center"
+              rows={liveData?.centersVehicles}
+              dm={dm}
+              subtitle={rangeLabel}
+              compareLabel={kpiCompareLabel}
+              sortKey="total"
+              topLabel="Most vehicles"
+              bottomLabel="Least vehicles"
+              columns={VEHICLE_RANK_COLUMNS}
+              onDownloadCenter={handleLogisticsCenterDownload}
+              downloadingCenter={recordsDownloadingCenter}
+            />
             </>
             )}
           </div>

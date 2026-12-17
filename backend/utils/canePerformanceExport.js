@@ -875,6 +875,21 @@ const LOGISTICS_RECORD_KEYS = {
     'TT_DATE',
     'Truck Holding for KPI (Hrs)',
   ],
+  'center-purchase': [
+    'C.Name',
+    'Purchy No.',
+    'Mode Name of Transport',
+    'Weighment Date (Purchy)',
+    'Purchased Quantity (Qtl.)',
+    'CHALLAN',
+    'Overrun (Qtls)',
+  ],
+  'vehicle-handling': [
+    'C.Name',
+    'Purchy No.',
+    'Mode Name of Transport',
+    'Weighment Date (Purchy)',
+  ],
 };
 
 const LOGISTICS_CALC_USED_KEYS = {
@@ -897,6 +912,8 @@ const LOGISTICS_SHEET_NAME = {
   'vehicle-holding2': 'Vehicle Holding 2',
   'truck-transit': 'Truck Transit',
   'truck-holding': 'Truck Holding at Center',
+  'center-purchase': 'Center Purchase',
+  'vehicle-handling': 'Centre Vehicle Handling',
 };
 
 function formatLogisticsExportDate(iso) {
@@ -1030,7 +1047,7 @@ async function streamLogisticsRecordsWorkbook(res, {
 }) {
   const keys = LOGISTICS_RECORD_KEYS[tabId];
   if (!keys) {
-    const err = new Error('Download is only available for Vehicle Holding 2, Truck Transit, and Truck Holding.');
+    const err = new Error('Download is only available for Center Purchase, Centre Vehicle Handling, Vehicle Holding 2, Truck Transit, and Truck Holding.');
     err.status = 400;
     throw err;
   }
