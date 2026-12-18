@@ -34,7 +34,7 @@ const INDENT_FIELD_DEFS = {
     name: 'indent_date',
     label: 'Indent Date',
     required: true,
-    aliases: ['indentdate', 'indentdt', 'indentationdate', 'indentday', 'date'],
+    aliases: ['supplydate', 'indentdate', 'indentdt', 'indentationdate', 'indentday', 'date'],
   },
   no_of_purchy: {
     name: 'no_of_purchy',
@@ -168,7 +168,7 @@ const PURCHASE_FIELD_DEFS = {
     name: 'indent_date',
     label: 'Indent Date (Optional in Purchase)',
     required: false,
-    aliases: ['indentdate', 'indentdt', 'indentationdate'],
+    aliases: ['processdate', 'indentdate', 'indentdt', 'indentationdate'],
   },
   unique_id: {
     name: 'unique_id',
