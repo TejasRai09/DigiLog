@@ -63,7 +63,10 @@ export function fetchPurchyCached(path, params, { mapResponse, aliasKeys } = {})
   if (cached !== undefined) return Promise.resolve(cached);
   let pending = inflight.get(key);
   if (!pending) {
-    pending = api.get(path, { params }).then(({ data: res }) => {
+    pending = api.get(path, {
+      params,
+      paramsSerializer: { indexes: false },
+    }).then(({ data: res }) => {
       const next = mapResponse ? mapResponse(res) : res;
       const aliases = aliasKeys
         ? aliasKeys(next, params).map((p) => purchyCacheKey({ path, ...p }))

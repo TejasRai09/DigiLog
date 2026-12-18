@@ -473,20 +473,15 @@ async function runPack(name, ctx) {
       };
     }
     case 'centerPurchase': {
-      const [[topCenters], [bottomCenters], [centerPurchaseTrend], [centerModePie], [centerOverrunTrend]] =
+      const [[centersPurchase], [centerPurchaseTrend], [centerModePie], [centerOverrunTrend]] =
         await Promise.all([
           mysqlPool.execute(
-            `SELECT IFNULL(center,'Unknown') as c, COUNT(purchy_no) as trips, SUM(cane_qty_qtls) as cane,
+            `SELECT IFNULL(center,'Unknown') as c,
+              COUNT(purchy_no) as noOfPurchy,
+              SUM(cane_qty_qtls) as cane,
               IFNULL(SUM(cane_qty_qtls)/NULLIF(COUNT(purchy_no),0),0) as avgParchi
             FROM cnt_performance WHERE ${c.sql}
-            GROUP BY center ORDER BY cane DESC LIMIT 10`,
-            c.params
-          ),
-          mysqlPool.execute(
-            `SELECT IFNULL(center,'Unknown') as c, COUNT(purchy_no) as trips, SUM(cane_qty_qtls) as cane,
-              IFNULL(SUM(cane_qty_qtls)/NULLIF(COUNT(purchy_no),0),0) as avgParchi
-            FROM cnt_performance WHERE ${c.sql}
-            GROUP BY center ORDER BY cane ASC LIMIT 10`,
+            GROUP BY center ORDER BY center`,
             c.params
           ),
           mysqlPool.execute(
@@ -511,10 +506,10 @@ async function runPack(name, ctx) {
             c.params
           ),
         ]);
-      return { topCenters, bottomCenters, centerPurchaseTrend, centerModePie, centerOverrunTrend };
+      return { centersPurchase, centerPurchaseTrend, centerModePie, centerOverrunTrend };
     }
     case 'vehicleHandling': {
-      const [[centerSidebar], [centerVehiclesByMode], [vehicleHandlingTrend], [topCentersVehicles], [bottomCentersVehicles]] =
+      const [[centerSidebar], [centerVehiclesByMode], [vehicleHandlingTrend], [centersVehicles]] =
         await Promise.all([
           mysqlPool.execute(
             `SELECT COUNT(purchy_no) as noOfPurchy FROM cnt_performance WHERE ${c.sql}`,
@@ -541,18 +536,7 @@ async function runPack(name, ctx) {
               SUM(CASE WHEN transport_mode LIKE '63%' THEN 1 ELSE 0 END) as m63,
               COUNT(purchy_no) as total
             FROM cnt_performance WHERE ${c.sql}
-            GROUP BY center ORDER BY total DESC LIMIT 10`,
-            c.params
-          ),
-          mysqlPool.execute(
-            `SELECT IFNULL(center,'Unknown') as c,
-              SUM(CASE WHEN transport_mode LIKE '18%' THEN 1 ELSE 0 END) as m18,
-              SUM(CASE WHEN transport_mode LIKE '36%' THEN 1 ELSE 0 END) as m36,
-              SUM(CASE WHEN transport_mode LIKE '45%' THEN 1 ELSE 0 END) as m45,
-              SUM(CASE WHEN transport_mode LIKE '63%' THEN 1 ELSE 0 END) as m63,
-              COUNT(purchy_no) as total
-            FROM cnt_performance WHERE ${c.sql}
-            GROUP BY center ORDER BY total ASC LIMIT 10`,
+            GROUP BY center ORDER BY center`,
             c.params
           ),
         ]);
@@ -565,8 +549,7 @@ async function runPack(name, ctx) {
         },
         centerVehiclesByMode,
         vehicleHandlingTrend,
-        topCentersVehicles,
-        bottomCentersVehicles,
+        centersVehicles,
       };
     }
     case 'vehicleHolding': {
@@ -790,10 +773,8 @@ const EMPTY = {
   procurementFlow: [],
   gateYard: [],
   gateMill: [],
-  topCenters: [],
-  bottomCenters: [],
-  topCentersVehicles: [],
-  bottomCentersVehicles: [],
+  centersPurchase: [],
+  centersVehicles: [],
   dbRows: [],
   vehiclesByMode: [],
   overrunTrend: [],

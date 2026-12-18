@@ -25,8 +25,7 @@ const req = http.request(options, (res) => {
       console.log('Sidebar KPIs:', data.sidebar);
       console.log('Overruns sample:', data.overruns?.slice(0, 3));
       console.log('Procurement Flow sample:', data.procurementFlow?.slice(0, 3));
-      console.log('Top Centers sample:', data.topCenters?.slice(0, 3));
-      console.log('Bottom Centers sample:', data.bottomCenters?.slice(0, 3));
+      console.log('Centers Purchase sample:', data.centersPurchase?.slice(0, 3));
       console.log('DB Rows sample:', data.dbRows?.slice(0, 2));
     } catch (e) {
       console.log('Error parsing response body:', e.message);

@@ -264,10 +264,10 @@ function buildCenterPurchase(data) {
   const sidebar = data?.centerSidebar || {};
   const purchase = dailyTotal(data?.centerPurchaseTrend, `Cane Purchased ${QTLS}`);
   const overrun = pivotDaily(data?.centerOverrunTrend, 'avgOverrun', QTLS);
-  const centerHeaders = ['Center', `Trips ${NOS}`, `Cane Purchased ${QTLS}`, `Avg Parchi Size ${QTLS}`];
+  const centerHeaders = ['Center', `No. of Purchy ${NOS}`, `Cane Purchased ${QTLS}`, `Avg Parchi Size ${QTLS}`];
   const centerRows = (rows) => (rows || []).map((row) => ({
     Center: row.c,
-    [centerHeaders[1]]: cellNum(row.trips),
+    [centerHeaders[1]]: cellNum(row.noOfPurchy),
     [centerHeaders[2]]: cellNum(row.cane),
     [centerHeaders[3]]: cellNum(row.avgParchi),
   }));
@@ -292,8 +292,13 @@ function buildCenterPurchase(data) {
     ),
     section('Cane Purchase Trend', purchase.headers, purchase.rows),
     section('Parchi Overrun Trend', overrun.headers, overrun.rows),
-    section('Top 10 Centers - Cane Purchase', centerHeaders, centerRows(data?.topCenters)),
-    section('Bottom 10 Centers - Cane Purchase', centerHeaders, centerRows(data?.bottomCenters)),
+    section(
+      'Cane Purchase by Center',
+      centerHeaders,
+      centerRows(
+        [...(data?.centersPurchase || [])].sort((a, b) => Number(b.cane || 0) - Number(a.cane || 0)),
+      ),
+    ),
   ];
 }
 
@@ -325,8 +330,13 @@ function buildVehicleHandling(data) {
       (data?.centerVehiclesByMode || []).map((row) => ({ Mode: row.mode, [`Vehicles ${NOS}`]: cellNum(row.vehicles) })),
     ),
     section('Vehicle Handling Trend (Mode wise)', trend.headers, trend.rows),
-    section('Centers with Most Vehicle Handled (Top 10)', centerHeaders, centerRows(data?.topCentersVehicles)),
-    section('Centers with Least Vehicle Handled (Top 10)', centerHeaders, centerRows(data?.bottomCentersVehicles)),
+    section(
+      'Vehicle Handled by Center',
+      centerHeaders,
+      centerRows(
+        [...(data?.centersVehicles || [])].sort((a, b) => Number(b.total || 0) - Number(a.total || 0)),
+      ),
+    ),
   ];
 }
 

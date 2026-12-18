@@ -10,11 +10,10 @@ function growerKeyExpr(alias, villageCol, growerCol) {
 
 function parseListParam(val) {
   if (val === undefined || val === null || val === '') return null;
-  if (Array.isArray(val)) {
-    const list = val.map((v) => String(v).trim()).filter(Boolean);
-    return list.length ? list : null;
-  }
-  const list = String(val).split(',').map((s) => s.trim()).filter((s) => s && s !== 'All');
+  const raw = Array.isArray(val) ? val : [val];
+  const list = raw
+    .map((v) => String(v).trim())
+    .filter((s) => s && s !== 'All');
   return list.length ? list : null;
 }
 
