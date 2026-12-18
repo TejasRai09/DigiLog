@@ -341,6 +341,7 @@ const TAB_USED_KEYS = {
     'C.Name', 'Purchy No.',
     'Gross Weighment @ Centre (Grower) (Date/Time)',
     'M_TokenDate_Time',
+    'Vehicle Holding (Hrs)',
   ],
   'truck-transit': [
     'C.Name', 'Purchased Quantity (Qtl.)', 'CHALLAN',
@@ -499,6 +500,9 @@ const TITLE_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FA
 const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
 const CALC_HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
 const USED_HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFBBF7D0' } };
+const MIN_GROSS_ROW_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF065F46' } };
+const MIN_GROSS_ROW_FONT = { color: { argb: 'FFFFFFFF' } };
+const GROSS_WEIGHMENT_KEY = 'Gross Weighment @ Centre (Grower) (Date/Time)';
 const HEADER_BORDER = { bottom: { style: 'thin', color: { argb: 'FF94A3B8' } } };
 const HEADER_ALIGNMENT = { wrapText: true, vertical: 'middle' };
 
@@ -551,14 +555,22 @@ function numFmtFor(field) {
 }
 
 /** ExcelJS caches style ids by object identity, so every cell in a column must share one style object. */
-function columnStyles(fields) {
+function columnStyles(fields, usedKeys) {
   const plain = {};
-  const byFmt = new Map();
+  const byKey = new Map();
   return fields.map((field) => {
+    if (field.spacer) return plain;
+    const highlight = usedKeys.has(field.key);
     const fmt = numFmtFor(field);
-    if (!fmt) return plain;
-    if (!byFmt.has(fmt)) byFmt.set(fmt, { numFmt: fmt });
-    return byFmt.get(fmt);
+    if (!highlight && !fmt) return plain;
+    const cacheKey = `${fmt || ''}|${highlight ? 'used' : ''}`;
+    if (!byKey.has(cacheKey)) {
+      const style = {};
+      if (highlight) style.fill = USED_HEADER_FILL;
+      if (fmt) style.numFmt = fmt;
+      byKey.set(cacheKey, style);
+    }
+    return byKey.get(cacheKey);
   });
 }
 
@@ -696,8 +708,51 @@ async function listDays(table, dateCol, where) {
   return rows.map((row) => row.d).filter(Boolean);
 }
 
+/** Earliest gross weighment time for each challan in the exported date range. */
+async function earliestGrossByChallan(where) {
+  const [rows] = await mysqlPool.execute(
+    `SELECT challan_no AS challan,
+            DATE_FORMAT(MIN(gross_weighment_centre), '%Y-%m-%d %H:%i:%s') AS minGross
+     FROM cnt_performance
+     WHERE ${where.sql}
+       AND challan_no IS NOT NULL
+       AND gross_weighment_centre IS NOT NULL
+     GROUP BY challan_no`,
+    where.params,
+  );
+  const map = new Map();
+  rows.forEach((row) => {
+    if (row.challan == null || row.minGross == null || row.minGross === '') return;
+    map.set(String(row.challan).trim(), String(row.minGross).trim());
+  });
+  return map;
+}
+
+/** One shared style per base style, so every highlighted cell in a column reuses it. */
+function highlightedColumnStyles(styles) {
+  const cache = new Map();
+  return styles.map((style) => {
+    if (cache.has(style)) return cache.get(style);
+    const next = { ...style, fill: MIN_GROSS_ROW_FILL, font: MIN_GROSS_ROW_FONT };
+    cache.set(style, next);
+    return next;
+  });
+}
+
+function isEarliestGrossRow(raw, sqlIndexByKey, minGrossByChallan) {
+  const challanIdx = sqlIndexByKey.get('CHALLAN');
+  const grossIdx = sqlIndexByKey.get(GROSS_WEIGHMENT_KEY);
+  if (challanIdx == null || grossIdx == null) return false;
+  const challan = raw[`c${challanIdx}`];
+  const gross = raw[`c${grossIdx}`];
+  if (challan == null || challan === '' || gross == null || gross === '') return false;
+  return minGrossByChallan.get(String(challan).trim()) === String(gross).trim();
+}
+
 /** Streams every record day by day so a full season never sits in memory at once. */
-async function writeRecordSheet(workbook, { name, table, dateCol, fields, whereFor, from, to, usedKeys }) {
+async function writeRecordSheet(workbook, {
+  name, table, dateCol, fields, whereFor, from, to, usedKeys, minGrossByChallan = null,
+}) {
   const columns = withBlueYellowGap(fields);
   const sheet = workbook.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
   sheet.columns = columns.map((f) => ({ width: f.width }));
@@ -713,7 +768,8 @@ async function writeRecordSheet(workbook, { name, table, dateCol, fields, whereF
   header.commit();
   sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
 
-  const styles = columnStyles(columns);
+  const styles = columnStyles(columns, usedKeys);
+  const minGrossStyles = minGrossByChallan ? highlightedColumnStyles(styles) : null;
   const dataFields = columns.filter((f) => !f.spacer);
   const select = dataFields.map((f, i) => `${f.sql} AS c${i}`).join(', ');
   const sqlIndexByKey = new Map(dataFields.map((f, i) => [f.key, i]));
@@ -728,6 +784,9 @@ async function writeRecordSheet(workbook, { name, table, dateCol, fields, whereF
     rows.forEach((raw) => {
       const row = sheet.addRow([]);
       const rowNumber = row.number;
+      const rowStyles = minGrossStyles && isEarliestGrossRow(raw, sqlIndexByKey, minGrossByChallan)
+        ? minGrossStyles
+        : styles;
       columns.forEach((f, colIndex) => {
         const cell = row.getCell(colIndex + 1);
         if (f.spacer) {
@@ -742,7 +801,7 @@ async function writeRecordSheet(workbook, { name, table, dateCol, fields, whereF
           const sqlIndex = sqlIndexByKey.get(f.key);
           cell.value = cellValue(f, raw[`c${sqlIndex}`]);
         }
-        cell.style = styles[colIndex];
+        cell.style = rowStyles[colIndex];
       });
       row.commit();
     });
@@ -806,15 +865,20 @@ async function streamCaneSeasonWorkbook(res, { scope, tabId, from, to, dataSourc
     });
   }
   if (wanted.has(CENTER_SHEET)) {
+    const centerWhere = (fromDate, toDate) => cntWhere({ fromDate, toDate });
+    const minGrossByChallan = scope !== 'all' && tabId === 'truck-holding'
+      ? await earliestGrossByChallan(centerWhere(from, to))
+      : null;
     await writeRecordSheet(workbook, {
       name: CENTER_SHEET,
       table: 'cnt_performance',
       dateCol: 'report_date',
       fields: CENTER_FIELDS,
-      whereFor: (fromDate, toDate) => cntWhere({ fromDate, toDate }),
+      whereFor: centerWhere,
       from,
       to,
       usedKeys,
+      minGrossByChallan,
     });
   }
 
@@ -896,6 +960,7 @@ const LOGISTICS_CALC_USED_KEYS = {
   'vehicle-holding2': [
     'M_TokenDate_Time',
     'Gross Weighment @ Centre (Grower) (Date/Time)',
+    'Vehicle Holding (Hrs)',
   ],
   'truck-transit': [
     'CH_DEP_DATE',
@@ -993,7 +1058,7 @@ async function writeLogisticsCenterSheet(workbook, {
     to: { row: 6, column: columns.length },
   };
 
-  const styles = columnStyles(columns);
+  const styles = columnStyles(columns, usedKeys);
   const dataFields = columns.filter((f) => !f.spacer);
   const select = dataFields.map((f, i) => `${f.sql} AS c${i}`).join(', ');
   const sqlIndexByKey = new Map(dataFields.map((f, i) => [f.key, i]));
