@@ -17,6 +17,7 @@ import {
   YAxis,
 } from 'recharts';
 import api from '../../api/axios';
+import { formatDdMmYyyy } from '../../utils/formatDdMmYyyy';
 import Spinner from '../../components/Spinner';
 import ChartCardToolbar from '../../components/bi/ChartCardToolbar';
 import MillChartExpandModal from '../../components/bi/MillChartExpandModal';
@@ -100,19 +101,16 @@ function isoToShortLabel(dateIso, timeIso) {
   if (!source) return '';
   const d = new Date(source);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const date = formatDdMmYyyy(dateIso || source);
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return timeIso ? `${date}, ${time}` : date;
 }
 
 function dateOnlyLabel(dateIso) {
   if (!dateIso) return '';
   const d = new Date(`${dateIso}T12:00:00`);
   if (Number.isNaN(d.getTime())) return dateIso;
-  return d.toLocaleDateString('en-US', { day: '2-digit', month: 'short' });
+  return formatDdMmYyyy(dateIso);
 }
 
 /** Earliest Power BI mill slicer date — also used so BI APIs do not apply the 365-day lookback. */
@@ -959,7 +957,7 @@ function EquipTemp1View({ series, compareSeries = [], compareAlign, loading, fro
           }))
           .map((row) => {
             const point = {
-              label: row.dateIso ? row.dateIso.slice(5).replace('-', '/') : '',
+              label: row.dateIso ? formatDdMmYyyy(row.dateIso) : '',
               dateIso: row.dateIso,
               timeIso: row.timeIso,
             };
@@ -1125,7 +1123,7 @@ function EquipTemp2View({ series, compareSeries = [], compareAlign, loading, fro
           }))
           .map((row) => {
             const point = {
-              label: row.dateIso ? row.dateIso.slice(5).replace('-', '/') : '',
+              label: row.dateIso ? formatDdMmYyyy(row.dateIso) : '',
               dateIso: row.dateIso,
               timeIso: row.timeIso,
             };
@@ -1282,7 +1280,7 @@ function buildShredChartData(filteredSeries, lines) {
     .filter((row) => allVars.some((v) => row.values?.[v] != null && Number.isFinite(row.values[v])))
     .map((row) => {
       const point = {
-        label: row.dateIso ? row.dateIso.slice(5).replace('-', '/') : '',
+        label: row.dateIso ? formatDdMmYyyy(row.dateIso) : '',
         dateIso: row.dateIso,
         timeIso: row.timeIso,
       };
@@ -1600,7 +1598,7 @@ function ShredPanelGrid({ panels, series, compareSeries = [], compareAlign, load
           }))
           .map((row) => {
             const point = {
-              label: row.dateIso ? row.dateIso.slice(5).replace('-', '/') : '',
+              label: row.dateIso ? formatDdMmYyyy(row.dateIso) : '',
               dateIso: row.dateIso,
               timeIso: row.timeIso,
             };

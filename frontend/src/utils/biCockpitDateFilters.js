@@ -3,6 +3,7 @@
  * Compare season chips = all season_mapping rows except the current From/To season.
  */
 import { useCallback, useEffect, useRef } from 'react';
+import { formatDdMmYyyy } from './formatDdMmYyyy';
 import toast from 'react-hot-toast';
 import {
   alignMappedSeasonByDayOffset,
@@ -318,15 +319,12 @@ export function useDefaultPreviousSeasonCompare(comparisonType, comparisonOption
 /** Distillery KPI date: "Apr 1". */
 export function formatFriendlyCompareDate(iso) {
   if (!iso) return '';
-  const d = new Date(`${String(iso).slice(0, 10)}T12:00:00`);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return formatDdMmYyyy(iso);
 }
 
 function formatLongComparisonDate(iso) {
   if (!iso) return '';
-  const d = new Date(`${String(iso).slice(0, 10)}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  return formatDdMmYyyy(iso);
 }
 
 function formatComparisonSeasonName(label) {

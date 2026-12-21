@@ -1,3 +1,5 @@
+import { formatCsvDateValue } from './formatDdMmYyyy';
+
 /** Filename-safe slug from a chart title. */
 export function slugifyChartTitle(title) {
   return String(title || 'chart').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'chart';
@@ -37,7 +39,7 @@ export function escapeCsvCell(v) {
 export function downloadChartCsv(filename, rows, columns) {
   const headerLine = columns.map((c) => escapeCsvCell(c.label)).join(',');
   const body = rows.map((row) =>
-    columns.map((c) => escapeCsvCell(row[c.key])).join(','),
+    columns.map((c) => escapeCsvCell(formatCsvDateValue(row[c.key]))).join(','),
   );
   const blob = new Blob([[headerLine, ...body].join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);

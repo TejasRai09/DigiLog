@@ -13,6 +13,7 @@ import {
 } from 'react-icons/md';
 import toast from 'react-hot-toast';
 import api from '../../api/axios';
+import DdMmYyyyDateInput from '../DdMmYyyyDateInput';
 import {
   DEPT_TABS,
   EMPTY_3X3,
@@ -529,11 +530,11 @@ export default function MondayReviewExportModal({ open, onClose }) {
           <div className="grid grid-cols-2 gap-4">
             <label className="block text-xs font-semibold text-slate-700">
               Week Start (Saturday)
-              <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
+              <DdMmYyyyDateInput value={startDate} onChange={(e) => setStartDate(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
             </label>
             <label className="block text-xs font-semibold text-slate-700">
               Week End (Friday)
-              <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
+              <DdMmYyyyDateInput value={endDate} onChange={(e) => setEndDate(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
             </label>
           </div>
 
@@ -587,11 +588,11 @@ export default function MondayReviewExportModal({ open, onClose }) {
 
           {tab === 'overview' && (() => {
             const endDt = endDate ? new Date(`${endDate}T00:00:00`) : new Date();
-            const fmtMon = (d) => `${d.toLocaleString('en-US', { month: 'short' })}-${String(d.getFullYear()).slice(-2)}`;
+            const fmtMon = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
             const curMonLbl = fmtMon(endDt);
             const prevDt = new Date(endDt.getFullYear(), endDt.getMonth() - 1, 1);
             const lastMonLbl = fmtMon(prevDt);
-            const tillEndLbl = `${String(endDt.getDate()).padStart(2, '0')} ${endDt.toLocaleString('en-US', { month: 'short' })}`;
+            const tillEndLbl = `${String(endDt.getDate()).padStart(2, '0')}-${String(endDt.getMonth() + 1).padStart(2, '0')}-${endDt.getFullYear()}`;
             const fyStartYr = endDt.getMonth() >= 3 ? endDt.getFullYear() : endDt.getFullYear() - 1;
             const fyLbl = `F.Y. ${fyStartYr}-${String(fyStartYr + 1).slice(-2)}`;
             const divMeta = [

@@ -20,6 +20,8 @@ import BiKpiCard from "../../components/bi/BiKpiCard";
 import { BiKeyMetricBox, BiFilterBarLayout, BiCurrentSeasonChip } from "../../components/bi/BiLayoutElements";
 import ProcurementCutToCrushScene from "../../components/bi/ProcurementCutToCrushScene";
 import { formatYMD, resolveDashboardToDate } from "../../utils/distilleryBiDateRange";
+import { formatDdMmYyyy } from "../../utils/formatDdMmYyyy";
+import DdMmYyyyDateInput from "../../components/DdMmYyyyDateInput";
 import {
   applyCockpitCompareSelection,
   buildCockpitComparisonOptions,
@@ -2564,7 +2566,7 @@ export default function CanePerformanceDashboard(){
     : modePie;
 
   const actualGate1Daily = (liveData?.trendData || []).map(t => ({
-    date: String(t.date).substring(5, 10),
+    date: formatDdMmYyyy(t.date),
     qty: t.qty,
   }));
 
@@ -2897,8 +2899,7 @@ export default function CanePerformanceDashboard(){
 
             <div className="flex shrink-0 flex-col">
               <span className={`text-[8px] font-bold uppercase leading-none tracking-wide ${dm ? 'text-slate-500' : 'text-slate-400'}`}>From</span>
-              <input
-                type="date"
+              <DdMmYyyyDateInput
                 value={fromDate}
                 min={dbMinDateStr || undefined}
                 max={toDate || dbMaxDateStr || undefined}
@@ -2913,8 +2914,7 @@ export default function CanePerformanceDashboard(){
             </div>
             <div className="flex shrink-0 flex-col">
               <span className={`text-[8px] font-bold uppercase leading-none tracking-wide ${dm ? 'text-slate-500' : 'text-slate-400'}`}>To</span>
-              <input
-                type="date"
+              <DdMmYyyyDateInput
                 value={toDate}
                 min={fromDate || dbMinDateStr || undefined}
                 max={dbMaxDateStr || undefined}
@@ -3102,7 +3102,7 @@ export default function CanePerformanceDashboard(){
             const raw = liveData?.overrunTrend || [];
             const byDate = {};
             raw.forEach((r) => {
-              const d = String(r.date).substring(5, 10);
+              const d = formatDdMmYyyy(r.date);
               if (!byDate[d]) byDate[d] = { date: d };
               if (r.mode?.includes("18")) byDate[d].c18 = n(r.avgOverrun);
               else if (r.mode?.includes("36")) byDate[d].c36 = n(r.avgOverrun);
@@ -3114,9 +3114,8 @@ export default function CanePerformanceDashboard(){
           })();
           const rangeLabel = (() => {
             if (!fromDate || !toDate) return undefined;
-            const opts = { day: "2-digit", month: "short" };
-            const fromLbl = new Date(fromDate + "T00:00:00").toLocaleDateString("en-IN", opts);
-            const toLbl = new Date(toDate + "T00:00:00").toLocaleDateString("en-IN", opts);
+            const fromLbl = formatDdMmYyyy(fromDate);
+            const toLbl = formatDdMmYyyy(toDate);
             return fromLbl === toLbl ? fromLbl : `${fromLbl} - ${toLbl}`;
           })();
           const softTick = { fill: dm ? "#94a3b8" : "#94a3b8", fontSize: 10, fontWeight: 600 };
@@ -3415,7 +3414,7 @@ export default function CanePerformanceDashboard(){
           const holdingSeries = (() => {
             const byDate = {};
             (liveData?.yardHoldingTrend || []).forEach((r) => {
-              const d = String(r.date).substring(5, 10);
+              const d = formatDdMmYyyy(r.date);
               if (!byDate[d]) byDate[d] = { date: d };
               if (r.mode?.includes("18")) byDate[d].c18 = n(r.holdingHrs);
               else if (r.mode?.includes("36")) byDate[d].c36 = n(r.holdingHrs);
@@ -3429,7 +3428,7 @@ export default function CanePerformanceDashboard(){
           const exceedSeries = (() => {
             const byDate = {};
             (liveData?.yardExceedTrend || []).forEach((r) => {
-              const d = String(r.date).substring(5, 10);
+              const d = formatDdMmYyyy(r.date);
               if (!byDate[d]) byDate[d] = { date: d };
               if (r.mode?.includes("18")) byDate[d].c18 = n(r.exceedCount);
               else if (r.mode?.includes("36")) byDate[d].c36 = n(r.exceedCount);
@@ -3442,9 +3441,8 @@ export default function CanePerformanceDashboard(){
 
           const rangeLabel = (() => {
             if (!fromDate || !toDate) return undefined;
-            const opts = { day: "2-digit", month: "short" };
-            const fromLbl = new Date(fromDate + "T00:00:00").toLocaleDateString("en-IN", opts);
-            const toLbl = new Date(toDate + "T00:00:00").toLocaleDateString("en-IN", opts);
+            const fromLbl = formatDdMmYyyy(fromDate);
+            const toLbl = formatDdMmYyyy(toDate);
             return fromLbl === toLbl ? fromLbl : `${fromLbl} - ${toLbl}`;
           })();
           const softTick = { fill: "#94a3b8", fontSize: 10, fontWeight: 600 };
@@ -3606,13 +3604,13 @@ export default function CanePerformanceDashboard(){
             color: gate1ModeColor(m.mode),
           }));
           const purchaseTrend = (liveData?.centerPurchaseTrend || []).map((t) => ({
-            date: String(t.date).substring(5, 10),
+            date: formatDdMmYyyy(t.date),
             qty: n(t.qty),
           }));
           const overrunSeries = (() => {
             const byDate = {};
             (liveData?.centerOverrunTrend || []).forEach((r) => {
-              const d = String(r.date).substring(5, 10);
+              const d = formatDdMmYyyy(r.date);
               if (!byDate[d]) byDate[d] = { date: d };
               if (r.mode?.includes("18")) byDate[d].c18 = n(r.avgOverrun);
               else if (r.mode?.includes("36")) byDate[d].c36 = n(r.avgOverrun);
@@ -3634,9 +3632,8 @@ export default function CanePerformanceDashboard(){
           })();
           const rangeLabel = (() => {
             if (!fromDate || !toDate) return undefined;
-            const opts = { day: "2-digit", month: "short" };
-            const fromLbl = new Date(fromDate + "T00:00:00").toLocaleDateString("en-IN", opts);
-            const toLbl = new Date(toDate + "T00:00:00").toLocaleDateString("en-IN", opts);
+            const fromLbl = formatDdMmYyyy(fromDate);
+            const toLbl = formatDdMmYyyy(toDate);
             return fromLbl === toLbl ? fromLbl : `${fromLbl} - ${toLbl}`;
           })();
           const softTick = { fill: "#94a3b8", fontSize: 10, fontWeight: 600 };
@@ -3911,7 +3908,7 @@ export default function CanePerformanceDashboard(){
           const handlingTrend = (() => {
             const byDate = {};
             (liveData?.vehicleHandlingTrend || []).forEach((r) => {
-              const d = String(r.date).substring(5, 10);
+              const d = formatDdMmYyyy(r.date);
               if (!byDate[d]) byDate[d] = { date: d };
               if (r.mode?.includes("18")) byDate[d].v18 = n(r.vehicles);
               else if (r.mode?.includes("36")) byDate[d].v36 = n(r.vehicles);
@@ -3923,9 +3920,8 @@ export default function CanePerformanceDashboard(){
           })();
           const rangeLabel = (() => {
             if (!fromDate || !toDate) return undefined;
-            const opts = { day: "2-digit", month: "short" };
-            const fromLbl = new Date(fromDate + "T00:00:00").toLocaleDateString("en-IN", opts);
-            const toLbl = new Date(toDate + "T00:00:00").toLocaleDateString("en-IN", opts);
+            const fromLbl = formatDdMmYyyy(fromDate);
+            const toLbl = formatDdMmYyyy(toDate);
             return fromLbl === toLbl ? fromLbl : `${fromLbl} - ${toLbl}`;
           })();
           const softTick = { fill: "#94a3b8", fontSize: 10, fontWeight: 600 };
@@ -4135,7 +4131,7 @@ export default function CanePerformanceDashboard(){
           const holdingTrend = (() => {
             const byDate = {};
             (liveData?.holdingTrend || []).forEach((r) => {
-              const d = String(r.date).substring(5, 10);
+              const d = formatDdMmYyyy(r.date);
               if (!byDate[d]) byDate[d] = { date: d };
               if (r.mode?.includes("18")) byDate[d].v18 = n(r.holdingHrs);
               else if (r.mode?.includes("36")) byDate[d].v36 = n(r.holdingHrs);
@@ -4149,9 +4145,8 @@ export default function CanePerformanceDashboard(){
           const scatterModes = [...new Set(scatterRaw.map((r) => r.mode).filter(Boolean))];
           const rangeLabel = (() => {
             if (!fromDate || !toDate) return undefined;
-            const opts = { day: "2-digit", month: "short" };
-            const fromLbl = new Date(fromDate + "T00:00:00").toLocaleDateString("en-IN", opts);
-            const toLbl = new Date(toDate + "T00:00:00").toLocaleDateString("en-IN", opts);
+            const fromLbl = formatDdMmYyyy(fromDate);
+            const toLbl = formatDdMmYyyy(toDate);
             return fromLbl === toLbl ? fromLbl : `${fromLbl} - ${toLbl}`;
           })();
           const softTick = { fill: "#94a3b8", fontSize: 10, fontWeight: 600 };

@@ -39,6 +39,8 @@ import {
   YAxis,
 } from 'recharts';
 import api from '../../api/axios';
+import { formatDdMmYyyy } from '../../utils/formatDdMmYyyy';
+import DdMmYyyyDateInput from '../../components/DdMmYyyyDateInput';
 import Spinner from '../../components/Spinner';
 import {
   formatDMYShort,
@@ -333,9 +335,7 @@ const ChartTooltip = ({ active, payload, label, isDarkMode, unit = 'h' }) => {
 
 function isoToLabel(iso) {
   if (!iso || iso.length < 10) return '';
-  const d = new Date(`${iso}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return formatDdMmYyyy(iso);
 }
 
 export default function MillingOperationsDashboard() {
@@ -911,8 +911,7 @@ export default function MillingOperationsDashboard() {
               <div className="flex min-w-0 shrink-0 flex-wrap items-end gap-1.5 sm:gap-2">
                 <div className="flex shrink-0 flex-col gap-0.5">
                   <span className={`text-[9px] font-bold uppercase tracking-wide ${textClasses.muted}`}>From</span>
-                  <input
-                    type="date"
+                  <DdMmYyyyDateInput
                     value={fromDate}
                     min={MILL_RANGE_MIN}
                     max={toDate || dataExtent.max || undefined}
@@ -924,8 +923,7 @@ export default function MillingOperationsDashboard() {
                 </div>
                 <div className="flex shrink-0 flex-col gap-0.5">
                   <span className={`text-[9px] font-bold uppercase tracking-wide ${textClasses.muted}`}>To</span>
-                  <input
-                    type="date"
+                  <DdMmYyyyDateInput
                     value={toDate}
                     min={fromDate || dataExtent.min || undefined}
                     max={dataExtent.max || undefined}

@@ -10,6 +10,7 @@ import { gsmaSubmitRequest } from '../../../utils/gsmaFormSubmit';
 import BackToFormsHub from '../../../components/BackToFormsHub';
 import FormsHubViewOnlyBanner from '../../../components/FormsHubViewOnlyBanner';
 import useAuth from '../../../hooks/useAuth';
+import { formatDdMmYyyy } from '../../../utils/formatDdMmYyyy';
 
 const INITIAL = {
   Date: '',
@@ -104,7 +105,7 @@ const BrixYardSampling = () => {
   // Basic builder for the review modal
   const buildReview = () => [
     { title: 'Record Info', fields: [
-        { label: 'Date', value: form.Date },
+        { label: 'Date', value: formatDdMmYyyy(form.Date) },
         { label: 'Sampling Time', value: `${samplingTime} (saved on submit)` },
         { label: 'Name', value: form.Name }
       ]},

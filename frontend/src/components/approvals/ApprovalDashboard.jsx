@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../../api/axios';
 import Spinner from '../Spinner';
+import DdMmYyyyDateInput from '../DdMmYyyyDateInput';
 import ApprovalSummary from './ApprovalSummary';
 import PendingChangeList from './PendingChangeList';
 import BulkApprovalActions from './BulkApprovalActions';
@@ -326,14 +327,12 @@ export default function ApprovalDashboard() {
           <option value="needs_modification">Sent for modification</option>
           <option value="approved">Approved</option>
         </select>
-        <input
-          type="date"
+        <DdMmYyyyDateInput
           value={filters.from}
           onChange={(e) => setFilters((f) => ({ ...f, from: e.target.value }))}
           className="rounded-lg border border-slate-200 px-3 py-2.5 text-base"
         />
-        <input
-          type="date"
+        <DdMmYyyyDateInput
           value={filters.to}
           onChange={(e) => setFilters((f) => ({ ...f, to: e.target.value }))}
           className="rounded-lg border border-slate-200 px-3 py-2.5 text-base"

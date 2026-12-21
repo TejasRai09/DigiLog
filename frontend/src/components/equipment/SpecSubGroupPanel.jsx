@@ -7,6 +7,7 @@ import {
   MdMenu,
 } from 'react-icons/md';
 import ManageGalleryModal from './ManageGalleryModal';
+import DdMmYyyyDateInput from '../DdMmYyyyDateInput';
 import useFormsHubViewOnly from '../../hooks/useFormsHubViewOnly';
 import {
   formatCommissionedDisplay,
@@ -365,12 +366,20 @@ export default function SpecSubGroupPanel({
               {DETAIL_FIELDS.map(({ label, key, mono, date }) => (
                 <div key={key}>
                   <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">{label}</label>
+                  {date ? (
+                    <DdMmYyyyDateInput
+                      value={toDateInputValue(detailsDraft[key])}
+                      onChange={(e) => setDetailsDraft((d) => ({ ...d, [key]: e.target.value }))}
+                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-violet-500"
+                    />
+                  ) : (
                   <input
-                    type={date ? 'date' : 'text'}
-                    value={date ? toDateInputValue(detailsDraft[key]) : detailsDraft[key]}
+                    type="text"
+                    value={detailsDraft[key]}
                     onChange={(e) => setDetailsDraft((d) => ({ ...d, [key]: e.target.value }))}
                     className={`w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-violet-500 ${mono ? 'font-mono' : ''}`}
                   />
+                  )}
                 </div>
               ))}
             </div>

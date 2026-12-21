@@ -12,6 +12,7 @@ import {
   Tooltip as RechartsTooltip,
   Legend,
 } from 'recharts';
+import { formatDdMmYyyy } from '../../utils/formatDdMmYyyy';
 
 export const CHART_LEGEND_WRAPPER_STYLE = {
   fontSize: '10px',
@@ -42,7 +43,7 @@ export function DistilleryChartTooltip({ active, payload, label, isDarkMode }) {
       <p
         className={`mb-2 border-b pb-2 ${isDarkMode ? 'border-slate-700 text-slate-400' : 'border-slate-100 text-slate-500'}`}
       >
-        {label}
+        {formatDdMmYyyy(label) || label}
       </p>
       <div className="space-y-1.5">
         {payload.map((entry, index) => (
@@ -78,7 +79,7 @@ export function EthanolVolChart({ data, isDarkMode, axisStyle, gridStyle, idPref
   return plotShell({ data, isDarkMode, axisStyle, gridStyle, height, children: (
     <ComposedChart data={data} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
       <CartesianGrid {...gridStyle} vertical={false} />
-      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} />
+      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} tickFormatter={(d) => formatDdMmYyyy(d)} />
       <YAxis yAxisId="left" axisLine={false} tickLine={false} tick={axisStyle} tickFormatter={(v) => `${v / 1000}k`} />
       <YAxis
         yAxisId="right"
@@ -104,7 +105,7 @@ export function FermSugarChart({ data, isDarkMode, axisStyle, gridStyle, idPrefi
   return plotShell({ data, isDarkMode, axisStyle, gridStyle, height, children: (
     <LineChart data={data} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
       <CartesianGrid {...gridStyle} vertical={false} />
-      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} />
+      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} tickFormatter={(d) => formatDdMmYyyy(d)} />
       <YAxis axisLine={false} tickLine={false} tick={axisStyle} domain={['dataMin - 1', 'dataMax + 1']} tickFormatter={(v) => `${v.toFixed(2)}%`} />
       <RechartsTooltip wrapperStyle={CHART_TOOLTIP_WRAPPER_STYLE} content={<DistilleryChartTooltip isDarkMode={isDarkMode} />} />
       <Legend wrapperStyle={CHART_LEGEND_WRAPPER_STYLE} iconType="circle" />
@@ -118,7 +119,7 @@ export function OverallEfficiencyChart({ data, isDarkMode, axisStyle, gridStyle,
   return plotShell({ data, isDarkMode, axisStyle, gridStyle, height, children: (
     <LineChart data={data} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
       <CartesianGrid {...gridStyle} vertical={false} />
-      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} />
+      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} tickFormatter={(d) => formatDdMmYyyy(d)} />
       <YAxis domain={['dataMin - 2', 100]} axisLine={false} tickLine={false} tick={axisStyle} tickFormatter={(v) => `${v.toFixed(0)}%`} />
       <RechartsTooltip wrapperStyle={CHART_TOOLTIP_WRAPPER_STYLE} content={<DistilleryChartTooltip isDarkMode={isDarkMode} />} />
       <Legend wrapperStyle={CHART_LEGEND_WRAPPER_STYLE} iconType="circle" />
@@ -140,7 +141,7 @@ export function WashDistilledChart({ data, isDarkMode, axisStyle, gridStyle, idP
         </linearGradient>
       </defs>
       <CartesianGrid {...gridStyle} vertical={false} />
-      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} />
+      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} tickFormatter={(d) => formatDdMmYyyy(d)} />
       <YAxis axisLine={false} tickLine={false} tick={axisStyle} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
       <RechartsTooltip wrapperStyle={CHART_TOOLTIP_WRAPPER_STYLE} content={<DistilleryChartTooltip isDarkMode={isDarkMode} />} />
       <Area type="monotone" dataKey="totalWash" name="Wash Volume" stroke="#ea580c" strokeWidth={2} fillOpacity={1} fill={`url(#${gradId})`} />
@@ -159,7 +160,7 @@ export function MolassesStockChart({ data, isDarkMode, axisStyle, gridStyle, idP
         </linearGradient>
       </defs>
       <CartesianGrid {...gridStyle} vertical={false} />
-      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} />
+      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} tickFormatter={(d) => formatDdMmYyyy(d)} />
       <YAxis axisLine={false} tickLine={false} tick={axisStyle} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
       <RechartsTooltip wrapperStyle={CHART_TOOLTIP_WRAPPER_STYLE} content={<DistilleryChartTooltip isDarkMode={isDarkMode} />} />
       <Area type="monotone" dataKey="molInStore" name="Molasses Stock" stroke="#0284c7" strokeWidth={2} fillOpacity={1} fill={`url(#${gradId})`} />
@@ -178,7 +179,7 @@ export function EthanolStockChart({ data, isDarkMode, axisStyle, gridStyle, idPr
         </linearGradient>
       </defs>
       <CartesianGrid {...gridStyle} vertical={false} />
-      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} />
+      <XAxis dataKey="date" axisLine={false} tickLine={false} tick={axisStyle} dy={10} minTickGap={30} tickFormatter={(d) => formatDdMmYyyy(d)} />
       <YAxis axisLine={false} tickLine={false} tick={axisStyle} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
       <RechartsTooltip wrapperStyle={CHART_TOOLTIP_WRAPPER_STYLE} content={<DistilleryChartTooltip isDarkMode={isDarkMode} />} />
       <Area type="monotone" dataKey="ethInStore" name="Ethanol Stock" stroke="#dc2626" strokeWidth={2} fillOpacity={1} fill={`url(#${gradId})`} />

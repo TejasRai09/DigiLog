@@ -395,13 +395,16 @@ function formatMoveWhen(value) {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString('en-IN', {
-    day: 'numeric',
-    month: 'short',
+  const day = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
+  }).format(date).replace(/\//g, '-');
+  const time = date.toLocaleTimeString('en-IN', {
     hour: 'numeric',
     minute: '2-digit',
   });
+  return `${day}, ${time}`;
 }
 
 function moveFolderPath(fullPath, nodeName) {

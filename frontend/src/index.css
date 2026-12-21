@@ -78,7 +78,7 @@
     max-width: none;
   }
 
-  .distillery-filter-bar--nowrap input[type='date'].bi-date-input {
+  .distillery-filter-bar--nowrap .bi-date-input {
     width: 8.75rem !important;
     min-width: 8.75rem !important;
     max-width: 8.75rem !important;
@@ -89,7 +89,7 @@
    * (html root font-size is 80%, so rem-based widths need extra room).
    * !important beats utility classes like min-w-0 on the same element.
    */
-  input[type='date'].bi-date-input {
+  .bi-date-input {
     width: 10.5rem !important;
     min-width: 10.5rem !important;
     max-width: 10.5rem !important;
@@ -98,7 +98,7 @@
   }
 
   @media (min-width: 640px) {
-    input[type='date'].bi-date-input {
+    .bi-date-input {
       width: 11rem !important;
       min-width: 11rem !important;
       max-width: 11rem !important;
