@@ -6,6 +6,7 @@ import {
 import toast from 'react-hot-toast';
 import api from '../api/axios';
 import Spinner from './Spinner';
+import DdMmYyyyDateInput from './DdMmYyyyDateInput';
 import FormReviewModal from './FormReviewModal';
 import WordDocPreview, { isWordFile } from './WordDocPreview';
 import {
@@ -380,8 +381,7 @@ export function RecordEditModal({ form, row, tsCol, onClose, onSaved, mode = 'ad
             return (
               <label key={col.dbKey} className="block">
                 <span className="mb-1 block text-xs font-medium text-gray-600">{label}</span>
-                <input
-                  type="date"
+                <DdMmYyyyDateInput
                   value={value}
                   onChange={(e) => setDraft((d) => ({ ...d, [col.dbKey]: e.target.value }))}
                   className="input w-full"

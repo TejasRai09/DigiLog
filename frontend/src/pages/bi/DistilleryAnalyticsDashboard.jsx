@@ -16,6 +16,8 @@ import {
 } from 'react-icons/md';
 import { ResponsiveContainer, LineChart, AreaChart, Line, Area, YAxis, Tooltip } from 'recharts';
 import api from '../../api/axios';
+import { formatDdMmYyyy } from '../../utils/formatDdMmYyyy';
+import DdMmYyyyDateInput from '../../components/DdMmYyyyDateInput';
 import Spinner from '../../components/Spinner';
 import {
   formatDMYShort,
@@ -232,7 +234,7 @@ const KpiSparklineTooltip = ({ active, payload, isDarkMode, unit }) => {
   const row = payload[0].payload;
   const v = Number(payload[0].value);
   if (!Number.isFinite(v)) return null;
-  const dateLabel = row.dateFull || row.date || '';
+  const dateLabel = formatDdMmYyyy(row.dateIso || row.dateFull || row.date) || row.dateFull || row.date || '';
   const valueLabel =
     unit === '%'
       ? `${v.toFixed(2)}%`
@@ -614,7 +616,11 @@ export default function DistilleryAnalyticsDashboard() {
       data = [];
     }
 
-    return mergeDistilleryRowsByDate(data, rowDateIso);
+    return mergeDistilleryRowsByDate(data, rowDateIso).map((row) => {
+      const iso = rowDateIso(row);
+      const shown = iso ? formatDdMmYyyy(iso) : row.date;
+      return { ...row, date: shown, dateFull: shown };
+    });
   }, [rawData, fromDate, toDate, selectedModes]);
 
   const applyRangePreset = (preset) => {
@@ -1033,8 +1039,7 @@ export default function DistilleryAnalyticsDashboard() {
             <div className="flex shrink-0 flex-nowrap items-center gap-1">
               <label className="flex shrink-0 items-center gap-1">
                 <span className={`text-[8px] font-bold uppercase tracking-wide ${textClasses.muted}`}>From</span>
-                <input
-                  type="date"
+                <DdMmYyyyDateInput
                   value={fromDate}
                   min={dataBounds.min || undefined}
                   max={toDate}
@@ -1048,8 +1053,7 @@ export default function DistilleryAnalyticsDashboard() {
               </label>
               <label className="flex shrink-0 items-center gap-1">
                 <span className={`text-[8px] font-bold uppercase tracking-wide ${textClasses.muted}`}>To</span>
-                <input
-                  type="date"
+                <DdMmYyyyDateInput
                   value={toDate}
                   min={fromDate}
                   max={dataBounds.max || undefined}

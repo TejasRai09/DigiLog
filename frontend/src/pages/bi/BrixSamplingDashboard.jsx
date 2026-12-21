@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import api from '../../api/axios';
+import { formatDdMmYyyy } from '../../utils/formatDdMmYyyy';
+import DdMmYyyyDateInput from '../../components/DdMmYyyyDateInput';
 import { MdArrowBack, MdGrass } from 'react-icons/md';
 import BiDashboardHeader from '../../components/bi/BiDashboardHeader';
 import { BiKeyMetricBox, BiFilterBarLayout, BiCurrentSeasonChip } from '../../components/bi/BiLayoutElements';
@@ -72,7 +74,7 @@ const CustomChartTooltip = ({ active, payload, label, darkMode }) => {
           : 'bg-white/95 text-slate-800 border-slate-200 shadow-slate-200/50'
         }`}>
         <p className={`font-semibold border-b pb-1 mb-1 ${darkMode ? 'text-slate-300 border-slate-700' : 'text-slate-600 border-slate-100'}`}>
-          {label}
+          {formatDdMmYyyy(label) || label}
         </p>
         {payload.map((entry, index) => (
           <div key={`item-${index}`} className="flex items-center justify-between gap-3 py-0.5">
@@ -491,8 +493,8 @@ export default function BrixSamplingDashboard() {
       }
 
       setFieldStats(data.stats);
-      setFieldTrend(data.trend || []);
-      setFieldCondTrend(data.conditionTrend || []);
+      setFieldTrend((data.trend || []).map((row) => ({ ...row, date: formatDdMmYyyy(row.date) || row.date })));
+      setFieldCondTrend((data.conditionTrend || []).map((row) => ({ ...row, date: formatDdMmYyyy(row.date) || row.date })));
 
       const cropRaw = data.cropCondition || [];
       const colors = { Good: '#3b82f6', Diseased: '#ef4444', Dry: '#f59e0b' };
@@ -577,7 +579,7 @@ export default function BrixSamplingDashboard() {
       }
 
       setYardStats(data.stats);
-      setYardTrend(data.trend || []);
+      setYardTrend((data.trend || []).map((row) => ({ ...row, date: formatDdMmYyyy(row.date) || row.date })));
       setYardVehicle(data.vehicle || []);
 
       const rawCond = data.condition || [];
@@ -743,7 +745,7 @@ export default function BrixSamplingDashboard() {
 
             <div className="flex shrink-0 flex-col gap-0.5">
               <span className={`text-[12px] font-bold uppercase tracking-wide ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>From</span>
-              <input type="date" value={dateFrom}
+              <DdMmYyyyDateInput value={dateFrom}
                 min={dbMinDateStr || undefined}
                 max={(dateTo && dbMaxDateStr ? (dateTo < dbMaxDateStr ? dateTo : dbMaxDateStr) : (dateTo || dbMaxDateStr)) || undefined}
                 onChange={e => { setDateFrom(clampToDb(e.target.value)); setRangePreset('Custom'); }}
@@ -753,7 +755,7 @@ export default function BrixSamplingDashboard() {
             </div>
             <div className="flex shrink-0 flex-col gap-0.5">
               <span className={`text-[12px] font-bold uppercase tracking-wide ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>To</span>
-              <input type="date" value={dateTo}
+              <DdMmYyyyDateInput value={dateTo}
                 min={(dateFrom && dbMinDateStr ? (dateFrom > dbMinDateStr ? dateFrom : dbMinDateStr) : (dateFrom || dbMinDateStr)) || undefined}
                 max={dbMaxDateStr || undefined}
                 onChange={e => { setDateTo(clampToDb(e.target.value)); setRangePreset('Custom'); }}
@@ -915,7 +917,7 @@ export default function BrixSamplingDashboard() {
                                 <ResponsiveContainer width="100%" height="100%">
                                   <LineChart data={rows} margin={{ top: 5, right: 10, left: -25, bottom: 0 }}>
                                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.5} />
-                                    <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} />
+                                    <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} tickFormatter={(d) => formatDdMmYyyy(d)} />
                                     <YAxis tickLine={false} tick={{ fontSize: 12, fill: tickColor }} domain={[0, 35]} />
                                     <Tooltip content={<CustomChartTooltip darkMode={darkMode} />} />
                                     <Line type="monotone" dataKey="bottomBrix" name="Bottom Brix" stroke="#eab308" strokeWidth={2.5} dot={{ r: 2 }} />
@@ -933,7 +935,7 @@ export default function BrixSamplingDashboard() {
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={fieldTrend} margin={{ top: 5, right: 10, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.5} />
-                          <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} />
+                          <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} tickFormatter={(d) => formatDdMmYyyy(d)} />
                           <YAxis tickLine={false} tick={{ fontSize: 12, fill: tickColor }} domain={[0, 35]} />
                           <Tooltip content={<CustomChartTooltip darkMode={darkMode} />} />
                           <Line type="monotone" dataKey="bottomBrix" name="Bottom Brix" stroke="#eab308" strokeWidth={2.5} dot={{ r: 2 }} />
@@ -1164,7 +1166,7 @@ export default function BrixSamplingDashboard() {
                               <ResponsiveContainer width="100%" height="100%">
                                 <LineChart data={fieldCondTrend} margin={{ top: 2, right: 10, left: -25, bottom: 0 }}>
                                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.5} />
-                                  <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} />
+                                  <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} tickFormatter={(d) => formatDdMmYyyy(d)} />
                                   <YAxis tickLine={false} tick={{ fontSize: 11, fill: tickColor }} domain={[0, 25]} />
                                   <Tooltip content={<CustomChartTooltip darkMode={darkMode} />} />
                                   <Line type="monotone" dataKey="noWater" name="No Water" stroke="#f59e0b" strokeWidth={2} dot={{ r: 2 }} connectNulls={true} />
@@ -1181,7 +1183,7 @@ export default function BrixSamplingDashboard() {
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={fieldCondTrend} margin={{ top: 2, right: 10, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.5} />
-                          <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} />
+                          <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 11, fill: tickColor }} tickFormatter={(d) => formatDdMmYyyy(d)} />
                           <YAxis tickLine={false} tick={{ fontSize: 11, fill: tickColor }} domain={[0, 25]} />
                           <Tooltip content={<CustomChartTooltip darkMode={darkMode} />} />
                           <Line type="monotone" dataKey="noWater" name="No Water" stroke="#f59e0b" strokeWidth={2} dot={{ r: 2 }} connectNulls={true} />
@@ -1491,7 +1493,7 @@ export default function BrixSamplingDashboard() {
                             <ResponsiveContainer width="100%" height="100%">
                               <ComposedChart data={yardTrend} margin={{ top: 4, right: 10, left: -25, bottom: 0 }}>
                                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.6} />
-                                <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} />
+                                <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} tickFormatter={(d) => formatDdMmYyyy(d)} />
                                 <YAxis yAxisId="left" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} />
                                 <YAxis yAxisId="right" orientation="right" domain={[16, 'auto']} tickLine={false} tick={{ fontSize: 12, fill: tickColor }} />
                                 <Tooltip content={<CustomChartTooltip darkMode={darkMode} />} />
@@ -1509,7 +1511,7 @@ export default function BrixSamplingDashboard() {
                       <ResponsiveContainer width="100%" height="100%">
                         <ComposedChart data={yardTrend} margin={{ top: 4, right: 10, left: -25, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} opacity={0.6} />
-                          <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} />
+                          <XAxis dataKey="date" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} tickFormatter={(d) => formatDdMmYyyy(d)} />
                           <YAxis yAxisId="left" tickLine={false} tick={{ fontSize: 12, fill: tickColor }} />
                           <YAxis yAxisId="right" orientation="right" domain={[16, 'auto']} tickLine={false} tick={{ fontSize: 12, fill: tickColor }} />
                           <Tooltip content={<CustomChartTooltip darkMode={darkMode} />} />

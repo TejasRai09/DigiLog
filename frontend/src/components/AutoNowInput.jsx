@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { autoNowOffsetMinutes, nowForInputType } from '../utils/formNow';
+import DdMmYyyyDateInput from './DdMmYyyyDateInput';
 
 /**
  * Date / time / datetime-local input that fills with the current local
@@ -26,6 +27,10 @@ export default function AutoNowInput({
     if (!next || typeof onChangeRef.current !== 'function') return;
     onChangeRef.current({ target: { name: name || '', value: next, type } });
   }, [skipAuto, value, type, name, minutes]);
+
+  if (type === 'date') {
+    return <DdMmYyyyDateInput name={name} value={value} onChange={onChange} {...rest} />;
+  }
 
   return <input type={type} name={name} value={value} onChange={onChange} {...rest} />;
 }

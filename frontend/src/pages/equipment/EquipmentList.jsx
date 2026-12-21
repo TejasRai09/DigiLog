@@ -8,6 +8,7 @@ import { MdSearch, MdArrowForward } from 'react-icons/md';
 import toast from 'react-hot-toast';
 import api from '../../api/axios';
 import Spinner from '../../components/Spinner';
+import { formatCommissionedDisplay } from '../../utils/equipmentSpecModel';
 
 const LIMIT = 50;
 
@@ -111,7 +112,7 @@ const EquipmentList = () => {
                     <td className="td font-medium text-gray-900">{eq.name}</td>
                     <td className="td text-gray-500">{eq.location || '—'}</td>
                     <td className="td text-gray-500">{eq.plant}</td>
-                    <td className="td text-gray-500">{eq.commissioned || '—'}</td>
+                    <td className="td text-gray-500">{formatCommissionedDisplay(eq.commissioned) || '—'}</td>
                     <td className="td text-gray-400">
                       <MdArrowForward className="h-4 w-4" />
                     </td>

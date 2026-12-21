@@ -1,3 +1,5 @@
+import { formatDdMmYyyy } from './formatDdMmYyyy';
+
 export const SPEC_SECTIONS = [
   { id: 'mechanical', title: '1. Mechanical', hint: 'Physical build & bearing parameters' },
   { id: 'civil', title: '2. Civil', hint: 'Foundations & structural mounts' },
@@ -45,7 +47,7 @@ export function toDateInputValue(value) {
   }
   const slash = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (slash) {
-    return `${slash[3]}-${slash[1].padStart(2, '0')}-${slash[2].padStart(2, '0')}`;
+    return `${slash[3]}-${slash[2].padStart(2, '0')}-${slash[1].padStart(2, '0')}`;
   }
   return '';
 }
@@ -54,8 +56,7 @@ export function formatCommissionedDisplay(value) {
   if (!value) return '';
   const iso = toDateInputValue(value);
   if (!iso) return String(value).trim();
-  const [y, m, d] = iso.split('-');
-  return `${d}.${m}.${y}`;
+  return formatDdMmYyyy(iso);
 }
 
 export function emptySubGroupMetaEntry(defaults = {}) {

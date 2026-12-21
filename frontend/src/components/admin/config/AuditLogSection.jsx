@@ -3,6 +3,7 @@ import { MdExpandLess, MdExpandMore, MdFileDownload, MdRefresh } from 'react-ico
 import toast from 'react-hot-toast';
 import api from '../../../api/axios';
 import Spinner from '../../../components/Spinner';
+import DdMmYyyyDateInput from '../../../components/DdMmYyyyDateInput';
 import ConfigSectionPanel from './ConfigSectionPanel';
 import {
   auditFilterBranches,
@@ -64,16 +65,18 @@ function formatTime(value) {
   if (!value) return '—';
   const d = parseAuditUtcDateTime(value);
   if (!d) return String(value);
-  return d.toLocaleString('en-GB', {
+  const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Kolkata',
     day: '2-digit',
-    month: 'short',
+    month: '2-digit',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-    hour12: false,
-  });
+    hourCycle: 'h23',
+  }).formatToParts(d);
+  const get = (type) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('day')}-${get('month')}-${get('year')}, ${get('hour')}:${get('minute')}:${get('second')}`;
 }
 
 function formatRelative(value) {
@@ -989,11 +992,11 @@ export default function AuditLogSection() {
 
         <label className="flex w-full flex-col gap-1 text-xs font-medium text-gray-600 sm:w-40">
           From
-          <input type="date" className="input-field h-10" value={from} onChange={(e) => { setFrom(e.target.value); setDateChip(''); }} />
+          <DdMmYyyyDateInput className="input-field h-10" value={from} onChange={(e) => { setFrom(e.target.value); setDateChip(''); }} />
         </label>
         <label className="flex w-full flex-col gap-1 text-xs font-medium text-gray-600 sm:w-40">
           To
-          <input type="date" className="input-field h-10" value={to} onChange={(e) => { setTo(e.target.value); setDateChip(''); }} />
+          <DdMmYyyyDateInput className="input-field h-10" value={to} onChange={(e) => { setTo(e.target.value); setDateChip(''); }} />
         </label>
         <div className="flex gap-2">
           <button type="submit" className="btn-primary h-10 px-4 text-sm">

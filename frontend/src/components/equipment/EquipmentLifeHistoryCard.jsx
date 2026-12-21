@@ -8,6 +8,8 @@ import {
 import EquipmentSectionShell from './EquipmentSectionShell';
 import { resizeImage } from '../../utils/resizeImage';
 import useFormsHubViewOnly from '../../hooks/useFormsHubViewOnly';
+import { formatDdMmYyyy } from '../../utils/formatDdMmYyyy';
+import DdMmYyyyDateInput from '../DdMmYyyyDateInput';
 
 const DEFAULT_FIELDS = [
   { key: 'equip_no', label: 'Tag / Equipment No.', mono: true },
@@ -36,7 +38,7 @@ function toDateInputValue(value) {
   }
   const slash = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (slash) {
-    return `${slash[3]}-${slash[1].padStart(2, '0')}-${slash[2].padStart(2, '0')}`;
+    return `${slash[3]}-${slash[2].padStart(2, '0')}-${slash[1].padStart(2, '0')}`;
   }
   return '';
 }
@@ -45,8 +47,7 @@ function formatCommissionedDisplay(value) {
   if (!value) return '—';
   const iso = toDateInputValue(value);
   if (!iso) return String(value).trim();
-  const [y, m, d] = iso.split('-');
-  return `${d}.${m}.${y}`;
+  return formatDdMmYyyy(iso);
 }
 
 
@@ -237,8 +238,16 @@ export default function EquipmentLifeHistoryCard({
                     <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
                       {label}
                     </label>
+                    {date ? (
+                      <DdMmYyyyDateInput
+                        required={required}
+                        value={draft[key] || ''}
+                        onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                      />
+                    ) : (
                     <input
-                      type={date ? 'date' : 'text'}
+                      type="text"
                       required={required}
                       value={draft[key] || ''}
                       onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
@@ -246,6 +255,7 @@ export default function EquipmentLifeHistoryCard({
                         mono ? 'font-mono' : key === 'name' ? 'font-semibold text-slate-800' : ''
                       }`}
                     />
+                    )}
                   </div>
                 ))}
               </div>

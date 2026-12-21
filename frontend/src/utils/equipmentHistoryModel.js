@@ -1,3 +1,5 @@
+import { formatDdMmYyyy } from './formatDdMmYyyy';
+
 /** Parse stored image field (single base64 or JSON array) → string[]. */
 export function parseHistoryPhotos(value) {
   if (!value) return [];
@@ -142,12 +144,8 @@ export function formatEntryId(id) {
 
 export function formatDateDisplay(dateString) {
   if (!dateString || dateString === '—') return '—';
-  const s = String(dateString).slice(0, 10);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
-    const [yy, mm, dd] = s.split('-');
-    return `${dd}-${mm}-${yy}`;
-  }
-  return dateString;
+  const formatted = formatDdMmYyyy(dateString);
+  return formatted || dateString;
 }
 
 function historyRecordCreatedAtMs(rec) {

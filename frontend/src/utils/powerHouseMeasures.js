@@ -2,6 +2,7 @@
  * Power House measures — ported from power plant.SemanticModel DAX.
  * Steam columns use PBI names (StmCons3New70 / StmCons3Old70); API maps DigiLog *35 → *70.
  */
+import { formatDdMmYyyy } from './formatDdMmYyyy';
 
 function n(v) {
   if (v == null || v === '') return 0;
@@ -367,10 +368,7 @@ export function groupOutageMachinery(stoppageRows, sectionPredicate) {
 }
 
 export function formatDateLabel(iso) {
-  if (!iso || iso.length < 10) return '';
-  const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return formatDdMmYyyy(iso);
 }
 
 export function formatCompact(v, digits = 1) {

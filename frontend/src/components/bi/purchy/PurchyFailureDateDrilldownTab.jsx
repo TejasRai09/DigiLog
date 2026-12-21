@@ -10,6 +10,8 @@ import Spinner from '../../Spinner';
 import ChartCardToolbar from '../ChartCardToolbar';
 import BiChartExpandModal from '../BiChartExpandModal';
 import { BI_DASHBOARDS } from '../../../utils/activityPath';
+import { formatDdMmYyyy } from '../../../utils/formatDdMmYyyy';
+import DdMmYyyyDateInput from '../../DdMmYyyyDateInput';
 
 
 const SLICERS = [
@@ -18,8 +20,7 @@ const SLICERS = [
 
 function fmtDate(iso) {
   if (!iso) return '';
-  const [y, m, d] = iso.split('-');
-  return `${d}-${m}-${y}`;
+  return formatDdMmYyyy(iso);
 }
 
 function DrilldownTable({ title, rows, totals, isDarkMode, loading, fillHeight = false }) {
@@ -198,12 +199,11 @@ export default function PurchyFailureDateDrilldownTab({
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-0.5">
             <span className={`text-[9px] font-bold uppercase ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>From</span>
-            <input type="date" value={dateFrom || ''} onChange={(e) => setDateFrom(e.target.value)} className={`rounded-lg border px-2 py-1 text-xs ${input}`} />
+            <DdMmYyyyDateInput value={dateFrom || ''} onChange={(e) => setDateFrom(e.target.value)} className={`rounded-lg border px-2 py-1 text-xs ${input}`} />
           </label>
           <label className="flex flex-col gap-0.5">
             <span className={`text-[9px] font-bold uppercase ${isDarkMode ? 'text-slate-400' : 'text-slate-500'}`}>To</span>
-            <input
-              type="date"
+            <DdMmYyyyDateInput
               value={dateTo || ''}
               max={failureDateMax || data?.dataDateMax || undefined}
               onChange={(e) => setDateTo(e.target.value)}

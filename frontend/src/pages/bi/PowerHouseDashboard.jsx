@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { MdHouseSiding } from 'react-icons/md';
 import api from '../../api/axios';
+import DdMmYyyyDateInput from '../../components/DdMmYyyyDateInput';
 import BiDashboardHeader from '../../components/bi/BiDashboardHeader';
 import PowerProcessFlow from '../../components/bi/PowerProcessFlow';
 import PowerSummaryView from '../../components/bi/PowerSummaryView';
@@ -488,8 +489,7 @@ export default function PowerHouseDashboard() {
           <div className="flex shrink-0 flex-nowrap items-center gap-1">
             <label className="flex shrink-0 items-center gap-1">
               <span className={`text-[8px] font-bold uppercase tracking-wide ${dm ? 'text-slate-500' : 'text-slate-400'}`}>From</span>
-              <input
-                type="date"
+              <DdMmYyyyDateInput
                 value={from}
                 min={dateBounds.min || undefined}
                 max={to || dateBounds.max || undefined}
@@ -501,8 +501,7 @@ export default function PowerHouseDashboard() {
             </label>
             <label className="flex shrink-0 items-center gap-1">
               <span className={`text-[8px] font-bold uppercase tracking-wide ${dm ? 'text-slate-500' : 'text-slate-400'}`}>To</span>
-              <input
-                type="date"
+              <DdMmYyyyDateInput
                 value={to}
                 min={from || dateBounds.min || undefined}
                 max={dateBounds.max || undefined}

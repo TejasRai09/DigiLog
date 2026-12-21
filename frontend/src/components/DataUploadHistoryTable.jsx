@@ -24,15 +24,19 @@ function formatIngestedAt(iso) {
   const mysqlUtc = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})/.exec(s);
   const d = mysqlUtc ? new Date(`${mysqlUtc[1]}T${mysqlUtc[2]}Z`) : new Date(s);
   if (Number.isNaN(d.getTime())) return s;
-  return d.toLocaleString('en-IN', {
+  const date = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Kolkata',
-    day: 'numeric',
-    month: 'short',
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
+  }).format(d).replace(/\//g, '-');
+  const time = d.toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,
   });
+  return `${date}, ${time}`;
 }
 
 function ActionMenu({ file, onView, onDownload, onRemove }) {
@@ -395,17 +399,17 @@ export default function DataUploadHistoryTable({
           No files uploaded yet in this section.
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-gray-200/90 bg-white shadow-sm">
+        <div className="max-h-[min(22rem,50vh)] overflow-auto overscroll-contain rounded-xl border border-gray-200/90 bg-white shadow-sm">
           <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-gray-200 bg-gray-50/90">
-                <th className="px-3.5 py-2.5 font-bold text-gray-700">File</th>
-                <th className="px-3.5 py-2.5 font-bold text-gray-700">Uploaded</th>
-                <th className="px-3.5 py-2.5 font-bold text-gray-700">Uploaded by</th>
-                {showDateRange && <th className="px-3.5 py-2.5 font-bold text-gray-700">Date range</th>}
-                {showRows && <th className="px-3.5 py-2.5 font-bold text-gray-700">Rows</th>}
-                <th className="px-3.5 py-2.5 font-bold text-gray-700">Status</th>
-                <th className="px-3.5 py-2.5 text-right font-bold text-gray-700">Action</th>
+            <thead className="sticky top-0 z-10">
+              <tr className="border-b border-gray-200 bg-gray-50">
+                <th className="bg-gray-50 px-3.5 py-2.5 font-bold text-gray-700">File</th>
+                <th className="bg-gray-50 px-3.5 py-2.5 font-bold text-gray-700">Uploaded</th>
+                <th className="bg-gray-50 px-3.5 py-2.5 font-bold text-gray-700">Uploaded by</th>
+                {showDateRange && <th className="bg-gray-50 px-3.5 py-2.5 font-bold text-gray-700">Date range</th>}
+                {showRows && <th className="bg-gray-50 px-3.5 py-2.5 font-bold text-gray-700">Rows</th>}
+                <th className="bg-gray-50 px-3.5 py-2.5 font-bold text-gray-700">Status</th>
+                <th className="bg-gray-50 px-3.5 py-2.5 text-right font-bold text-gray-700">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">

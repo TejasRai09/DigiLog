@@ -67,13 +67,17 @@ export function formatNoteWhen(value) {
     ? new Date(`${mysqlUtc[1]}T${mysqlUtc[2]}Z`)
     : new Date(s);
   if (Number.isNaN(d.getTime())) return s;
-  return d.toLocaleString('en-IN', {
+  const date = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Kolkata',
-    day: 'numeric',
-    month: 'short',
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
+  }).format(d).replace(/\//g, '-');
+  const time = d.toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,
   });
+  return `${date}, ${time}`;
 }

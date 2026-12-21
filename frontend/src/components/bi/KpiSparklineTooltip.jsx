@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { formatDdMmYyyy } from '../../utils/formatDdMmYyyy';
 
 function formatTooltipValue(v, unit) {
   if (!Number.isFinite(v)) return '—';
@@ -37,7 +38,7 @@ export default function KpiSparklineTooltip({ active, payload, isDarkMode, unit,
 
   if (!active || !payload?.length || typeof document === 'undefined') return null;
   const row = payload[0].payload;
-  const dateLabel = row.dateFull || row.date || '';
+  const dateLabel = formatDdMmYyyy(row.dateIso || row.dateFull || row.date) || row.dateFull || row.date || '';
 
   const entries = seriesKeys?.length
     ? seriesKeys

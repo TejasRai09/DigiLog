@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import { formatDdMmYyyy } from '../../utils/formatDdMmYyyy';
 import { useRef, useState, useCallback, useEffect } from 'react';
 import { MdInfoOutline, MdRemove, MdTrendingDown, MdTrendingUp } from 'react-icons/md';
 import {
@@ -94,7 +95,7 @@ const KpiSparklineTooltip = ({ active, payload, isDarkMode, unit }) => {
   const row = payload[0].payload;
   const v = Number(payload[0].value);
   if (!Number.isFinite(v)) return null;
-  const dateLabel = row.dateFull || row.date || row.dateIso || '';
+  const dateLabel = formatDdMmYyyy(row.dateIso || row.dateFull || row.date) || row.dateFull || row.date || row.dateIso || '';
   const valueLabel =
     unit === '%'
       ? `${v.toFixed(2)}%`

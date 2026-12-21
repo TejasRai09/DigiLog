@@ -19,6 +19,7 @@ import { filterKpiSeries } from '../../data/managementDashboardStaticData';
 import { MANAGEMENT_DATE_BOUNDS } from '../../data/managementDashboardMeta';
 import { mergeManagementDashboardApi } from '../../utils/mergeManagementDashboardApi';
 import { formatYMD } from '../../utils/distilleryBiDateRange';
+import DdMmYyyyDateInput from '../../components/DdMmYyyyDateInput';
 import {
   applyCockpitCompareSelection,
   buildCockpitComparisonOptions,
@@ -469,8 +470,7 @@ export default function ManagementDashboard() {
 
             <label className={`flex items-center gap-0.5 text-[10px] font-bold ${dm ? 'text-slate-300' : 'text-slate-600'}`}>
               <MdOutlineCalendarMonth className="h-3.5 w-3.5" />
-              <input
-                type="date"
+              <DdMmYyyyDateInput
                 value={from || ''}
                 min={dateBounds.min || dateBounds.from}
                 max={to || dateBounds.max || dateBounds.to}
@@ -484,8 +484,7 @@ export default function ManagementDashboard() {
               />
             </label>
             <span className={`text-[10px] font-bold ${dm ? 'text-slate-500' : 'text-slate-400'}`}>to</span>
-            <input
-              type="date"
+            <DdMmYyyyDateInput
               value={to || ''}
               min={from || dateBounds.min || dateBounds.from}
               max={dateBounds.max || dateBounds.to}

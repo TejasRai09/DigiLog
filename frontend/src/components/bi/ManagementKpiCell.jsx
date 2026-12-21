@@ -13,6 +13,7 @@ import {
 } from 'recharts';
 import { MdRemove, MdTrendingDown, MdTrendingUp } from 'react-icons/md';
 import ChartCardToolbar from './ChartCardToolbar';
+import { formatDdMmYyyy } from '../../utils/formatDdMmYyyy';
 import BiInfoTooltip from './BiInfoTooltip';
 import KpiSparklineTooltip from './KpiSparklineTooltip';
 import { formatCompact, formatNum } from '../../utils/powerHouseMeasures';
@@ -256,7 +257,7 @@ function renderKpiChartBody({ chartType, kpi, data, compact, axisStyle, gridStro
     </>
   ) : (
     <>
-      <XAxis dataKey="date" tick={axisStyle} stroke={gridStroke} tickFormatter={(d) => String(d).slice(5)} />
+      <XAxis dataKey="date" tick={axisStyle} stroke={gridStroke} tickFormatter={(d) => formatDdMmYyyy(d)} />
       <YAxis domain={chartType === 'bar' ? [0, 'auto'] : ['auto', 'auto']} tick={axisStyle} stroke={gridStroke} width={56} />
       {!compact && keys.length > 1 && <Legend wrapperStyle={{ fontSize: 11 }} />}
     </>

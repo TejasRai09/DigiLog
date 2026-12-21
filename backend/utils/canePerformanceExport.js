@@ -542,13 +542,26 @@ function cellValue(field, raw) {
       const x = Number(raw);
       return Number.isSafeInteger(x) ? x : String(raw);
     }
-    default:
-      return String(raw).trim();
+    default: {
+      const text = String(raw).trim();
+      const stampMatch = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(text);
+      if (stampMatch) {
+        return new Date(Date.UTC(
+          Number(stampMatch[1]),
+          Number(stampMatch[2]) - 1,
+          Number(stampMatch[3]),
+          Number(stampMatch[4]),
+          Number(stampMatch[5]),
+          Number(stampMatch[6] || 0),
+        ));
+      }
+      return text;
+    }
   }
 }
 
 function numFmtFor(field) {
-  if (field.type === 'date') return 'yyyy-mm-dd';
+  if (field.type === 'date') return 'dd-mm-yyyy';
   if (field.type === 'num') return '0.00##';
   if (field.type === 'int' || field.type === 'id') return '0';
   return undefined;
@@ -578,6 +591,11 @@ function summaryNumFmt(value) {
   return Number.isInteger(value) ? '#,##0' : '#,##0.00##';
 }
 
+function excelSummaryValue(value) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return toExcelDate(value);
+  return value ?? null;
+}
+
 function writeRow(sheet, values, style) {
   const row = sheet.addRow(values);
   row.eachCell((cell) => {
@@ -592,6 +610,9 @@ function writeRow(sheet, values, style) {
       cell.fill = HEADER_FILL;
       cell.border = HEADER_BORDER;
       cell.alignment = HEADER_ALIGNMENT;
+    } else if (cell.value instanceof Date) {
+      const hasTime = cell.value.getUTCHours() || cell.value.getUTCMinutes() || cell.value.getUTCSeconds();
+      cell.numFmt = hasTime ? 'dd-mm-yyyy hh:mm:ss' : 'dd-mm-yyyy';
     } else if (typeof cell.value === 'number') {
       cell.numFmt = summaryNumFmt(cell.value);
     }
@@ -605,7 +626,7 @@ function writeSection(sheet, section, tabLabel) {
   if (section.headers?.length) {
     writeRow(sheet, section.headers, 'header');
     (section.rows || []).forEach((row) => {
-      writeRow(sheet, section.headers.map((header) => row?.[header] ?? null));
+      writeRow(sheet, section.headers.map((header) => excelSummaryValue(row?.[header])));
     });
   }
   sheet.addRow([]).commit();
@@ -613,9 +634,9 @@ function writeSection(sheet, section, tabLabel) {
 
 function infoSection(title, { from, to, dataSource, recordSheets }) {
   const rows = [
-    { Field: 'Season from', Value: from },
-    { Field: 'Season to', Value: to },
-    { Field: 'Exported at', Value: new Date().toISOString() },
+    { Field: 'Season from', Value: toExcelDate(from) || from },
+    { Field: 'Season to', Value: toExcelDate(to) || to },
+    { Field: 'Exported at', Value: new Date() },
   ];
   if (dataSource) rows.push({ Field: 'Data source', Value: dataSource });
   if (recordSheets.includes(GATE_SHEET)) {
@@ -689,8 +710,8 @@ function writeTabSheet(workbook, { tab, sections, meta, withInfo }) {
       title: 'Season',
       headers: ['Field', 'Value'],
       rows: [
-        { Field: 'Season from', Value: meta.from },
-        { Field: 'Season to', Value: meta.to },
+        { Field: 'Season from', Value: toExcelDate(meta.from) || meta.from },
+        { Field: 'Season to', Value: toExcelDate(meta.to) || meta.to },
         { Field: 'Records sheet', Value: recordSheets.join(', ') },
       ],
     });
@@ -802,6 +823,9 @@ async function writeRecordSheet(workbook, {
           cell.value = cellValue(f, raw[`c${sqlIndex}`]);
         }
         cell.style = rowStyles[colIndex];
+        if (cell.value instanceof Date) {
+          cell.numFmt = f.type === 'date' ? 'dd-mm-yyyy' : 'dd-mm-yyyy hh:mm:ss';
+        }
       });
       row.commit();
     });
@@ -1088,6 +1112,9 @@ async function writeLogisticsCenterSheet(workbook, {
           cell.value = cellValue(f, raw[`c${sqlIndex}`]);
         }
         cell.style = styles[colIndex];
+        if (cell.value instanceof Date) {
+          cell.numFmt = f.type === 'date' ? 'dd-mm-yyyy' : 'dd-mm-yyyy hh:mm:ss';
+        }
       });
       row.commit();
     });

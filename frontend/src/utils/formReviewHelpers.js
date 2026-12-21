@@ -1,3 +1,5 @@
+import { formatDdMmYyyy, formatDdMmYyyyDateTime, parseDisplayDate } from './formatDdMmYyyy';
+
 export const EMPTY = '—';
 
 export function hasValue(v) {
@@ -6,22 +8,13 @@ export function hasValue(v) {
 
 export function formatDate(iso) {
   if (!hasValue(iso)) return EMPTY;
-  const [y, m, d] = String(iso).split('-');
-  if (y && m && d) return `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`;
-  return String(iso);
+  return parseDisplayDate(iso) ? formatDdMmYyyy(iso) : String(iso);
 }
 
 export function formatDateTimeLocal(v) {
   if (!hasValue(v)) return EMPTY;
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return String(v);
-  return d.toLocaleString(undefined, {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const formatted = formatDdMmYyyyDateTime(v);
+  return formatted || String(v);
 }
 
 export function displayValue(v, opts = {}) {
