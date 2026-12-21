@@ -5,14 +5,12 @@ import api from '../../../api/axios';
 import Spinner from '../../../components/Spinner';
 import ConfigSectionPanel from './ConfigSectionPanel';
 import { ESY_DATE_RULE, FY_DATE_RULE } from '../../../utils/biYearTypes';
+import { formatDdMmYyyy } from '../../../utils/formatDdMmYyyy';
+import DdMmYyyyDateInput from '../../../components/DdMmYyyyDateInput';
 
 function formatDate(dateString) {
   if (!dateString) return '—';
-  return new Date(`${String(dateString).slice(0, 10)}T12:00:00`).toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  return formatDdMmYyyy(dateString) || '—';
 }
 
 function FixedDateRuleCard({ startLabel, endLabel, note }) {
@@ -147,8 +145,7 @@ export default function SeasonMappingSection() {
             />
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium text-slate-500">From</span>
-              <input
-                type="date"
+              <DdMmYyyyDateInput
                 className="input-field h-10"
                 value={formState.start_date}
                 onChange={(e) => setFormState({ ...formState, start_date: e.target.value })}
@@ -157,8 +154,7 @@ export default function SeasonMappingSection() {
             </div>
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium text-slate-500">To</span>
-              <input
-                type="date"
+              <DdMmYyyyDateInput
                 className="input-field h-10"
                 value={formState.end_date}
                 onChange={(e) => setFormState({ ...formState, end_date: e.target.value })}
@@ -203,16 +199,14 @@ export default function SeasonMappingSection() {
                             />
                           </td>
                           <td className="px-4 py-2">
-                            <input
-                              type="date"
+                            <DdMmYyyyDateInput
                               value={editForm.start_date}
                               onChange={(e) => setEditForm({ ...editForm, start_date: e.target.value })}
                               className="input-field py-1"
                             />
                           </td>
                           <td className="px-4 py-2">
-                            <input
-                              type="date"
+                            <DdMmYyyyDateInput
                               value={editForm.end_date}
                               onChange={(e) => setEditForm({ ...editForm, end_date: e.target.value })}
                               className="input-field py-1"

@@ -605,15 +605,41 @@ const KPI_SOURCE_MAP = {
   },
 };
 
+function toExcelDate(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return new Date(Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()));
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:$|[ T])/.exec(String(value || '').trim());
+  if (!match) return null;
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+}
+
+function toExcelDateTime(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
+  const s = String(value || '').trim();
+  const mysql = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s);
+  if (!mysql) return null;
+  return new Date(Date.UTC(
+    Number(mysql[1]),
+    Number(mysql[2]) - 1,
+    Number(mysql[3]),
+    Number(mysql[4]),
+    Number(mysql[5]),
+    Number(mysql[6] || 0),
+  ));
+}
+
 function formatCellValue(v) {
   if (v === undefined || v === null) return null;
-  if (v instanceof Date) {
-    const y = v.getFullYear();
-    const m = String(v.getMonth() + 1).padStart(2, '0');
-    const d = String(v.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }
   return v;
+}
+
+function isDateHeader(header) {
+  return /date$/i.test(String(header || '')) || String(header) === 'Date';
+}
+
+function isDateTimeHeader(header) {
+  return /time|timestamp/i.test(String(header || ''));
 }
 
 function parseNumeric(val) {
@@ -700,13 +726,20 @@ function addTableSheet(workbook, name, rows, { tabColor = null, banner = null } 
     const rowVals = headers.map((h) => {
       const val = src[h];
       if (val && typeof val === 'object' && val.hyperlink && val.text) return val;
+      if (isDateHeader(h)) return toExcelDate(val) || formatCellValue(val);
+      if (isDateTimeHeader(h)) return toExcelDateTime(val) || formatCellValue(val);
       return formatCellValue(val);
     });
     const added = ws.addRow(rowVals);
     headers.forEach((h, colIdx) => {
       const val = src[h];
+      const cell = added.getCell(colIdx + 1);
       if (val && typeof val === 'object' && val.hyperlink) {
-        added.getCell(colIdx + 1).font = LINK_FONT;
+        cell.font = LINK_FONT;
+      }
+      if (cell.value instanceof Date) {
+        const hasTime = cell.value.getUTCHours() || cell.value.getUTCMinutes() || cell.value.getUTCSeconds();
+        cell.numFmt = hasTime || isDateTimeHeader(h) ? 'dd-mm-yyyy hh:mm:ss' : 'dd-mm-yyyy';
       }
     });
     if (i % 2 === 1) {
@@ -844,13 +877,13 @@ async function buildManagementExportWorkbook({ current, compare = null, user = n
   workbook.created = new Date();
 
   const infoRows = [
-    { Field: 'Selected From', Value: current.from || 'All' },
-    { Field: 'Selected To', Value: current.to || 'All' },
+    { Field: 'Selected From', Value: toExcelDate(current.from) || current.from || 'All' },
+    { Field: 'Selected To', Value: toExcelDate(current.to) || current.to || 'All' },
     { Field: 'DMA Window', Value: `${current.dma || 7} Days` },
     { Field: 'Days Elapsed (DMR)', Value: current.daysElapsed ?? 0 },
-    { Field: 'Compare From', Value: compare?.from || 'Not active' },
-    { Field: 'Compare To', Value: compare?.to || 'Not active' },
-    { Field: 'Exported At', Value: new Date().toISOString() },
+    { Field: 'Compare From', Value: toExcelDate(compare?.from) || compare?.from || 'Not active' },
+    { Field: 'Compare To', Value: toExcelDate(compare?.to) || compare?.to || 'Not active' },
+    { Field: 'Exported At', Value: new Date() },
     { Field: 'Exported By', Value: user?.username || user?.email || user?.name || 'Authenticated User' },
     {
       Field: 'How to Navigate',

@@ -5,6 +5,7 @@
 
 import { formatDistilleryDerivedNumber } from '../utils/distilleryCalculations';
 import { formatPurity, isLabPurityKey } from '../utils/labPurity';
+import { formatDdMmYyyy, formatDdMmYyyyDateTime } from '../utils/formatDdMmYyyy';
 
 const push = (arr, dbKey, heading, subheading) => {
   arr.push({ dbKey, heading, subheading });
@@ -198,7 +199,7 @@ function formatUtcMysqlDateTimeAsIst(value) {
     hourCycle: 'h23',
   }).formatToParts(d);
   const get = (type) => parts.find((p) => p.type === type)?.value ?? '';
-  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}:${get('second')}`;
+  return `${get('day')}-${get('month')}-${get('year')} ${get('hour')}:${get('minute')}:${get('second')}`;
 }
 
 export function formatRecordCellForDisplay(dbKey, value, formKey = null, row = null) {
@@ -232,10 +233,16 @@ export function formatRecordCellForDisplay(dbKey, value, formKey = null, row = n
   /* MySQL DATE often arrives as ISO instant from APIs / older responses */
   if (dbKey === 'Date') {
     const isoMidnight = s.match(/^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.000)?Z$/);
-    if (isoMidnight) return isoMidnight[1];
+    if (isoMidnight) return formatDdMmYyyy(isoMidnight[1]);
     const isoDate = s.match(/^(\d{4}-\d{2}-\d{2})T/);
-    if (isoDate) return isoDate[1];
-    return s;
+    if (isoDate) return formatDdMmYyyy(isoDate[1]);
+    return formatDdMmYyyy(s) || s;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s) && /date/i.test(String(dbKey))) {
+    return formatDdMmYyyy(s);
+  }
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(s) && /date|time|timestamp/i.test(String(dbKey))) {
+    return formatDdMmYyyyDateTime(s);
   }
   return s;
 }

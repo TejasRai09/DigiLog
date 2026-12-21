@@ -1,3 +1,5 @@
+import { formatDdMmYyyy } from './formatDdMmYyyy';
+
 /** @typedef {'MTD' | 'QTD' | 'YTD'} DistilleryRangePreset */
 
 /** Indian financial year starts 1 April (matches PY comparison labels e.g. 2024-2025). */
@@ -91,8 +93,7 @@ export function getMtdRangeForDashboard(availableIsos, latestIso, today = new Da
 
 export function formatDMYShort(iso) {
   if (!iso || String(iso).length < 10) return iso || '';
-  const [y, m, d] = String(iso).slice(0, 10).split('-');
-  return `${d}-${m}-${y}`;
+  return formatDdMmYyyy(iso);
 }
 
 /**

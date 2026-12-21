@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { MdNaturePeople } from 'react-icons/md';
 import api from '../../api/axios';
+import DdMmYyyyDateInput from '../../components/DdMmYyyyDateInput';
 import BiDashboardHeader from '../../components/bi/BiDashboardHeader';
 import { BiKeyMetricBox, BiFilterBarLayout, BiCurrentSeasonChip } from '../../components/bi/BiLayoutElements';
 import {
@@ -25,7 +26,9 @@ import {
   Search,
   Wheat,
   ShoppingCart,
+  Download,
 } from 'lucide-react';
+import { exportCentreMaturityWorkbook } from '../../utils/centreMaturityExport';
 
 // ─── Maturity gradient helper (Power BI: #D64550 → #33DE41) ─────
 function maturityColor(val) {
@@ -51,6 +54,39 @@ function maturityBadgeTone(val) {
     bg: `linear-gradient(135deg,${start} 0%,${mid} 48%,${end} 100%)`,
     text: clamped < 0.3 || clamped > 0.82 ? '#ffffff' : '#0f172a',
     shadow: `0 8px 16px -10px hsla(${Math.max(0, hue - 8)},82%,48%,.85)`,
+  };
+}
+
+/** Lowest and highest maturity across every center in the current date range. */
+function maturityRange(rows, key) {
+  if (!rows.length) return { min: 0, max: 0 };
+  let min = Infinity;
+  let max = -Infinity;
+  rows.forEach((row) => {
+    const value = Number(row[key]) || 0;
+    if (value < min) min = value;
+    if (value > max) max = value;
+  });
+  return { min, max };
+}
+
+/** 0 at the lowest percent, 1 at the highest. Equal values sit in the middle. */
+function maturityScalePosition(value, range) {
+  if (!range || range.max === range.min) return 0.5;
+  const position = ((Number(value) || 0) - range.min) / (range.max - range.min);
+  return Math.max(0, Math.min(1, position));
+}
+
+/** Pale green at the lowest percent, deep green at the highest. Black text stays readable. */
+function maturityGreenTone(position) {
+  const t = Math.max(0, Math.min(1, position));
+  const light = Math.round(86 - t * 34); // 86% pale -> 52% deep
+  const start = `hsl(142 62% ${Math.min(92, light + 10)}%)`;
+  const mid = `hsl(142 58% ${light}%)`;
+  const end = `hsl(142 64% ${Math.max(46, light - 8)}%)`;
+  return {
+    bg: `linear-gradient(135deg,${start} 0%,${mid} 48%,${end} 100%)`,
+    shadow: `0 8px 16px -10px hsla(142,58%,${light}%,.7)`,
   };
 }
 
@@ -145,7 +181,7 @@ const KpiCard = ({ title, value, change, variance, isUp, icon: Icon, darkMode, a
 // ═══════════════════════════════════════════════════════════════════
 // Maturity Table Component
 // ═══════════════════════════════════════════════════════════════════
-const MaturityTable = ({ data, tableIndex, darkMode, searchQuery, topRankMap }) => {
+const MaturityTable = ({ data, tableIndex, darkMode, searchQuery, topRankMap, qtyRange, purchyRange }) => {
   const filtered = useMemo(() => {
     if (!searchQuery) return data;
     return data.filter(r => r.center.toLowerCase().includes(searchQuery.toLowerCase()));
@@ -223,9 +259,9 @@ const MaturityTable = ({ data, tableIndex, darkMode, searchQuery, topRankMap }) 
                 <span
                   className="inline-block whitespace-nowrap tabular-nums font-bold rounded-md px-1.5 py-0.5 text-[11px]"
                   style={{
-                    background: maturityBadgeTone(row.maturity).bg,
+                    background: maturityGreenTone(maturityScalePosition(row.maturity, qtyRange)).bg,
                     color: '#000000',
-                    boxShadow: maturityBadgeTone(row.maturity).shadow,
+                    boxShadow: maturityGreenTone(maturityScalePosition(row.maturity, qtyRange)).shadow,
                   }}>
                   {(row.maturity * 100).toFixed(1)}%
                 </span>
@@ -234,9 +270,9 @@ const MaturityTable = ({ data, tableIndex, darkMode, searchQuery, topRankMap }) 
                 <span
                   className="inline-block whitespace-nowrap tabular-nums font-bold rounded-md px-1.5 py-0.5 text-[11px]"
                   style={{
-                    background: maturityBadgeTone(row.purchyMaturity ?? 0).bg,
+                    background: maturityGreenTone(maturityScalePosition(row.purchyMaturity ?? 0, purchyRange)).bg,
                     color: '#000000',
-                    boxShadow: maturityBadgeTone(row.purchyMaturity ?? 0).shadow,
+                    boxShadow: maturityGreenTone(maturityScalePosition(row.purchyMaturity ?? 0, purchyRange)).shadow,
                   }}>
                   {((row.purchyMaturity ?? 0) * 100).toFixed(1)}%
                 </span>
@@ -254,13 +290,27 @@ const MaturityTable = ({ data, tableIndex, darkMode, searchQuery, topRankMap }) 
         <span />
         <span>Total / Avg</span>
         <span className="text-right tabular-nums">{totalIndent.toLocaleString('en-IN')}</span>
-        <span className="text-right tabular-nums"
-          style={{ color: maturityColor(avgMaturity) }}>
-          {(avgMaturity * 100).toFixed(1)}%
+        <span className="flex justify-end">
+          <span
+            className="inline-block whitespace-nowrap tabular-nums font-bold rounded-md px-1.5 py-0.5 text-[11px]"
+            style={{
+              background: maturityGreenTone(maturityScalePosition(avgMaturity, qtyRange)).bg,
+              color: '#000000',
+              boxShadow: maturityGreenTone(maturityScalePosition(avgMaturity, qtyRange)).shadow,
+            }}>
+            {(avgMaturity * 100).toFixed(1)}%
+          </span>
         </span>
-        <span className="text-right tabular-nums"
-          style={{ color: maturityColor(avgPurchyMaturity) }}>
-          {(avgPurchyMaturity * 100).toFixed(1)}%
+        <span className="flex justify-end">
+          <span
+            className="inline-block whitespace-nowrap tabular-nums font-bold rounded-md px-1.5 py-0.5 text-[11px]"
+            style={{
+              background: maturityGreenTone(maturityScalePosition(avgPurchyMaturity, purchyRange)).bg,
+              color: '#000000',
+              boxShadow: maturityGreenTone(maturityScalePosition(avgPurchyMaturity, purchyRange)).shadow,
+            }}>
+            {(avgPurchyMaturity * 100).toFixed(1)}%
+          </span>
         </span>
       </div>
     </div>
@@ -304,6 +354,7 @@ export default function CentreMaturityDashboard() {
   /** Latest centre purchase date — same To-date anchor as Management Dashboard. */
   const [purchaseMaxDateStr, setPurchaseMaxDateStr] = useState('');
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const dateSeededRef = useRef(false);
   const fetchGenRef = useRef(0);
   const dateFromRef = useRef(dateFrom);
@@ -515,6 +566,8 @@ export default function CentreMaturityDashboard() {
       sortedCenters.slice(quarter * 3)
     ];
   }, [sortedCenters]);
+  const qtyMaturityRange = useMemo(() => maturityRange(centers, 'maturity'), [centers]);
+  const purchyMaturityRange = useMemo(() => maturityRange(centers, 'purchyMaturity'), [centers]);
   const globalTopRankMap = useMemo(() => {
     const source = searchQuery
       ? sortedCenters.filter(r => r.center.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -540,6 +593,31 @@ export default function CentreMaturityDashboard() {
     return grandTotalPurchasePurchy / grandTotalIndentPurchy;
   }, [grandTotalIndentPurchy, grandTotalPurchasePurchy]);
   const totalCentersCount = centers.length;
+
+  const handleExport = async () => {
+    if (exporting || loading) return;
+    setExporting(true);
+    try {
+      const query = searchQuery.trim().toLowerCase();
+      const tableCenters = query
+        ? centers.filter((row) => String(row.center || '').toLowerCase().includes(query))
+        : centers;
+      await exportCentreMaturityWorkbook({
+        dateFrom,
+        dateTo,
+        rangePreset,
+        compareLabel: seasonKpi.hasCompare ? compareBadgeLabel : '',
+        searchQuery: searchQuery.trim(),
+        seasonKpi,
+        centers,
+        tableCenters,
+      });
+    } catch (err) {
+      console.error('Centre Maturity export failed:', err);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className={`min-h-screen transition-colors duration-300 ${darkMode
@@ -615,7 +693,7 @@ export default function CentreMaturityDashboard() {
 
             <div className="flex shrink-0 flex-col gap-0.5">
               <span className={`text-[9px] font-bold uppercase tracking-wide ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>From</span>
-              <input type="date" value={dateFrom}
+              <DdMmYyyyDateInput value={dateFrom}
                 onChange={e => { setRangePreset('Custom'); setDateFrom(e.target.value); }}
                 className={`bi-date-input min-w-0 rounded-lg border px-1.5 py-1 text-[10px] font-semibold shadow-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500 sm:px-2 sm:py-1.5 sm:text-[11px]
                   ${darkMode ? 'bg-slate-900 border-slate-600 text-slate-100 [color-scheme:dark]' : 'bg-white border-slate-200 text-slate-800'}`} />
@@ -623,11 +701,24 @@ export default function CentreMaturityDashboard() {
 
             <div className="flex shrink-0 flex-col gap-0.5">
               <span className={`text-[9px] font-bold uppercase tracking-wide ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>To</span>
-              <input type="date" value={dateTo}
+              <DdMmYyyyDateInput value={dateTo}
                 onChange={e => { setRangePreset('Custom'); setDateTo(e.target.value); }}
                 className={`bi-date-input min-w-0 rounded-lg border px-1.5 py-1 text-[10px] font-semibold shadow-sm focus:border-violet-500 focus:outline-none focus:ring-1 focus:ring-violet-500 sm:px-2 sm:py-1.5 sm:text-[11px]
                   ${darkMode ? 'bg-slate-900 border-slate-600 text-slate-100 [color-scheme:dark]' : 'bg-white border-slate-200 text-slate-800'}`} />
             </div>
+
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={exporting || loading || !dateFrom || !dateTo}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10px] font-black sm:text-[11px]
+                ${exporting || loading || !dateFrom || !dateTo
+                  ? 'cursor-not-allowed bg-slate-200 text-slate-400'
+                  : 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700'}`}
+            >
+              <Download className="h-3.5 w-3.5" />
+              {exporting ? 'Exporting…' : 'Export'}
+            </button>
 
             <div className={`flex min-w-0 w-full basis-full flex-wrap items-center gap-1.5 rounded-xl border p-1 sm:w-auto sm:basis-auto sm:gap-2 sm:p-1.5 ${darkMode ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-white'}`}>
               <span className={`ml-0.5 shrink-0 text-[9px] font-bold uppercase tracking-wide sm:ml-1 sm:text-[10px] ${darkMode ? 'text-slate-500' : 'text-slate-400'}`}>
@@ -782,6 +873,8 @@ export default function CentreMaturityDashboard() {
               darkMode={darkMode}
               searchQuery={searchQuery}
               topRankMap={globalTopRankMap}
+              qtyRange={qtyMaturityRange}
+              purchyRange={purchyMaturityRange}
             />
           ))}
         </div>

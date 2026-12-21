@@ -11,6 +11,7 @@ import {
   YAxis,
 } from 'recharts';
 import api from '../../api/axios';
+import { formatDdMmYyyy } from '../../utils/formatDdMmYyyy';
 import Spinner from '../../components/Spinner';
 import ChartCardToolbar from '../../components/bi/ChartCardToolbar';
 import MillChartExpandModal from '../../components/bi/MillChartExpandModal';
@@ -166,7 +167,7 @@ function LubeSummaryView({ series, compareSeries = [], compareAlign, loading, er
       .filter((row) => allVars.some((v) => row.values?.[v] != null && Number.isFinite(row.values[v])))
       .map((row) => {
         const pt = {
-          label: row.dateIso ? row.dateIso.slice(5).replace('-', '/') : '',
+          label: row.dateIso ? formatDdMmYyyy(row.dateIso) : '',
           dateIso: row.dateIso,
           timeIso: row.timeIso,
         };
@@ -406,7 +407,7 @@ function LubeGridView({ series, compareSeries = [], compareAlign, loading, error
           }))
           .map((row) => {
             const pt = {
-              label: row.dateIso ? row.dateIso.slice(5).replace('-', '/') : '',
+              label: row.dateIso ? formatDdMmYyyy(row.dateIso) : '',
               dateIso: row.dateIso,
               timeIso: row.timeIso,
             };

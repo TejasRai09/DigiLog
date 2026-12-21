@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import ModalPortal from '../ModalPortal';
+import DdMmYyyyDateInput from '../DdMmYyyyDateInput';
 import { useLocation } from 'react-router-dom';
 import {
   MdAdd,
@@ -1254,8 +1255,7 @@ export default function EquipmentMaintenanceHistoryHub({
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Date of Start {observationRequired && <span className="text-red-500">*</span>}
                 </label>
-                <input
-                  type="date"
+                <DdMmYyyyDateInput
                   value={form.start}
                   max={form.finish || undefined}
                   onChange={(e) => handleStartChange(e.target.value)}
@@ -1267,8 +1267,7 @@ export default function EquipmentMaintenanceHistoryHub({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">Date of Finish</label>
-                <input
-                  type="date"
+                <DdMmYyyyDateInput
                   value={form.finish}
                   min={form.start || undefined}
                   onChange={(e) => setForm((f) => ({ ...f, finish: e.target.value }))}

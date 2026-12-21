@@ -29,7 +29,12 @@ function formatRelativeTime(value) {
   if (diffHr < 24) return `${diffHr}h ago`;
   const diffDay = Math.round(diffHr / 24);
   if (diffDay < 7) return `${diffDay}d ago`;
-  return new Date(ms).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(new Date(ms)).replace(/\//g, '-');
 }
 
 function toAppPath(linkUrl) {
