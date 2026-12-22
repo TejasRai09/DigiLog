@@ -3,7 +3,7 @@ import { formatDdMmYyyy, toIsoDate } from '../utils/formatDdMmYyyy';
 
 /**
  * Date field that shows dd-mm-yyyy and still reads/writes yyyy-mm-dd.
- * The calendar is the native date picker, opened from the visible field.
+ * The native date input stays clickable so the calendar can open.
  */
 export default function DdMmYyyyDateInput({
   value,
@@ -21,6 +21,7 @@ export default function DdMmYyyyDateInput({
   const pickerRef = useRef(null);
   const iso = toIsoDate(value);
   const display = iso ? formatDdMmYyyy(iso) : '';
+  const fullWidth = /\bw-full\b/.test(className) || /\binput\b/.test(className);
 
   const emit = (nextIso) => {
     if (typeof onChange !== 'function') return;
@@ -30,20 +31,24 @@ export default function DdMmYyyyDateInput({
   const openPicker = () => {
     if (disabled) return;
     const picker = pickerRef.current;
-    if (!picker) return;
-    if (typeof picker.showPicker === 'function') picker.showPicker();
-    else picker.focus();
+    if (!picker || typeof picker.showPicker !== 'function') return;
+    try {
+      picker.showPicker();
+    } catch {
+      /* The browser may already have the calendar open. */
+    }
   };
 
   return (
-    <span className={`relative inline-flex min-w-0 ${className.includes('w-full') ? 'w-full' : ''}`}>
+    <span className={`relative inline-flex min-w-0 ${fullWidth ? 'w-full' : ''}`}>
       <input
+        ref={pickerRef}
         id={id}
-        type="text"
+        type="date"
         name={name}
-        value={display}
-        placeholder="dd-mm-yyyy"
-        readOnly
+        value={iso}
+        min={min || undefined}
+        max={max || undefined}
         required={required}
         disabled={disabled}
         onBlur={onBlur}
@@ -54,21 +59,18 @@ export default function DdMmYyyyDateInput({
             openPicker();
           }
         }}
-        className={`${className} cursor-pointer`}
-        aria-label={rest['aria-label']}
-      />
-      <input
-        ref={pickerRef}
-        type="date"
-        tabIndex={-1}
-        aria-hidden="true"
-        value={iso}
-        min={min || undefined}
-        max={max || undefined}
-        disabled={disabled}
         onChange={(e) => emit(e.target.value)}
-        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        className={`${className} dd-mm-yyyy-date-face`}
+        {...rest}
       />
+      <span
+        aria-hidden="true"
+        className={`${className} dd-mm-yyyy-date-display pointer-events-none absolute inset-0 flex items-center ${
+          display ? '' : 'dd-mm-yyyy-date-placeholder'
+        }`}
+      >
+        {display || 'dd-mm-yyyy'}
+      </span>
     </span>
   );
 }
