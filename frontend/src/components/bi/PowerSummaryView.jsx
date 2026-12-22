@@ -11,7 +11,7 @@ import {
   YAxis,
 } from 'recharts';
 import { Leaf, Sprout } from 'lucide-react';
-import { formatCompact, formatNum, formatPct } from '../../utils/powerHouseMeasures';
+import { formatLakh, formatNum, formatPct } from '../../utils/powerHouseMeasures';
 import { KPICard, TG_COLORS, axisStroke, cardShadow } from './powerHouseUi';
 import CompareRangeBadge from './CompareRangeBadge';
 import ChartCardToolbar from './ChartCardToolbar';
@@ -25,6 +25,7 @@ function clampPct(v, lo = 0, hi = 120) {
 
 function ChartTip({ active, payload, label, dm, suffix = '' }) {
   if (!active || !payload?.length) return null;
+  const plain = suffix === '%';
   return (
     <div
       className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold shadow-lg z-50 ${
@@ -36,7 +37,7 @@ function ChartTip({ active, payload, label, dm, suffix = '' }) {
         <div key={e.dataKey} className="flex justify-between gap-4">
           <span style={{ color: e.color }}>{e.name}</span>
           <span className="tabular-nums">
-            {typeof e.value === 'number' ? formatCompact(e.value, 2) : e.value}
+            {typeof e.value === 'number' ? (plain ? formatNum(e.value, 2) : formatLakh(e.value)) : e.value}
             {suffix}
           </span>
         </div>
@@ -85,7 +86,7 @@ export default function PowerSummaryView({ powerKpis, comparePowerKpis, comparis
           value={p.Baggase}
           compareValue={cp.Baggase}
           compareLabel={comparisonLabel}
-          unit="Qtls"
+          unit="Lakh Qtls"
           dm={dm}
           color="amber"
           icon={Leaf}
@@ -97,7 +98,7 @@ export default function PowerSummaryView({ powerKpis, comparePowerKpis, comparis
           value={p.Crush}
           compareValue={cp.Crush}
           compareLabel={comparisonLabel}
-          unit="Qtls"
+          unit="Lakh Qtls"
           dm={dm}
           color="green"
           icon={Sprout}
@@ -121,8 +122,8 @@ export default function PowerSummaryView({ powerKpis, comparePowerKpis, comparis
             <div className={`rounded-lg px-3 py-2 ${soft}`}>
               <p className={`text-[10px] font-bold uppercase tracking-wide ${muted}`}>Total Power Generation</p>
               <p className="text-2xl font-black tabular-nums text-blue-500 leading-tight">
-                {formatCompact(p.Total_Power_Gen, 1)}
-                <span className={`ml-1.5 text-xs font-semibold ${muted}`}>kWh</span>
+                {formatLakh(p.Total_Power_Gen)}
+                <span className={`ml-1.5 text-xs font-semibold ${muted}`}>Lakh kWh</span>
               </p>
             </div>
 
@@ -151,7 +152,7 @@ export default function PowerSummaryView({ powerKpis, comparePowerKpis, comparis
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke={dm ? '#1e293b' : '#e2e8f0'} vertical={false} />
                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: axisStroke(dm) }} axisLine={false} tickLine={false} minTickGap={28} height={18} />
-                    <YAxis tick={{ fontSize: 10, fill: axisStroke(dm) }} axisLine={false} tickLine={false} width={40} tickFormatter={(v) => formatCompact(v, 0)} />
+                    <YAxis tick={{ fontSize: 10, fill: axisStroke(dm) }} axisLine={false} tickLine={false} width={44} tickFormatter={(v) => formatLakh(v)} />
                     <Tooltip content={<ChartTip dm={dm} />} />
                     <Area type="monotone" dataKey="TotalGen" name="Total Gen" stroke="#2563eb" fill="url(#phGenSep)" strokeWidth={2.25} />
                   </AreaChart>
@@ -159,22 +160,22 @@ export default function PowerSummaryView({ powerKpis, comparePowerKpis, comparis
               </div>
             </div>
 
-            {/* TG Mn tiles */}
+            {/* TG generation tiles */}
             <div className="grid grid-cols-4 gap-1.5 shrink-0">
               {[
-                { label: '30 MW', mn: p['PowerGen30(Mn)'], plf: p.PLF_30MW, color: TG.g30 },
-                { label: '3 MW Old', mn: p.PowerGen3Old_Mn, plf: p.PLF_3Old, color: TG.g3o },
-                { label: '3 MW New', mn: p.PowerGen3_New, plf: p.PLF_3New, color: TG.g3n },
-                { label: '4 MW', mn: p.PowerGen4Mn, plf: p.PLF_4MW, color: TG.g4 },
+                { label: '30 MW', kwh: p.PowerGen30, plf: p.PLF_30MW, color: TG.g30 },
+                { label: '3 MW Old', kwh: p.PowerGen3Old, plf: p.PLF_3Old, color: TG.g3o },
+                { label: '3 MW New', kwh: p.PowerGen3New, plf: p.PLF_3New, color: TG.g3n },
+                { label: '4 MW', kwh: p.PowerGen4MW, plf: p.PLF_4MW, color: TG.g4 },
               ].map((t) => (
                 <div key={t.label} className={`rounded-lg px-2 py-1.5 ${soft}`}>
                   <div className="flex items-center gap-1 mb-0.5">
                     <span className="w-2 h-2 rounded-full" style={{ background: t.color }} />
                     <span className={`text-[10px] font-bold ${muted}`}>{t.label}</span>
                   </div>
-                  <p className={`text-base font-black tabular-nums ${ink}`}>
-                    {t.mn != null ? formatNum(t.mn, 2) : '—'}
-                    <span className={`ml-0.5 text-[9px] font-semibold ${muted}`}>Mn</span>
+                  <p className={`text-sm font-black tabular-nums leading-tight ${ink}`}>
+                    {t.kwh != null ? formatLakh(t.kwh) : '—'}
+                    <span className={`ml-0.5 text-[9px] font-semibold ${muted}`}>Lakh kWh</span>
                   </p>
                   <p className="text-[11px] font-bold tabular-nums" style={{ color: t.color }}>
                     PLF {t.plf != null ? formatNum(t.plf, 1) : '—'}%
@@ -238,16 +239,16 @@ export default function PowerSummaryView({ powerKpis, comparePowerKpis, comparis
               <div className={`rounded-lg px-3 py-2 ${soft}`}>
                 <p className={`text-[10px] font-bold uppercase tracking-wide ${muted}`}>Power to Grid</p>
                 <p className="text-2xl font-black tabular-nums text-blue-500 leading-tight">
-                  {formatCompact(p.ExportGrid30, 1)}
+                  {formatLakh(p.ExportGrid30)}
                 </p>
-                <p className={`text-[11px] font-semibold ${muted}`}>kWh · Export {formatPct(p['Export%'])}</p>
+                <p className={`text-[11px] font-semibold ${muted}`}>Lakh kWh · Export {formatPct(p['Export%'])}</p>
               </div>
               <div className={`rounded-lg px-3 py-2 ${soft}`}>
                 <p className={`text-[10px] font-bold uppercase tracking-wide ${muted}`}>Inhouse Consumption</p>
                 <p className="text-2xl font-black tabular-nums text-amber-500 leading-tight">
-                  {formatCompact(p.Total_Internal_Con, 1)}
+                  {formatLakh(p.Total_Internal_Con)}
                 </p>
-                <p className={`text-[11px] font-semibold ${muted}`}>kWh · Share {formatPct(p['Int_Cons%'])}</p>
+                <p className={`text-[11px] font-semibold ${muted}`}>Lakh kWh · Share {formatPct(p['Int_Cons%'])}</p>
               </div>
             </div>
 
@@ -339,8 +340,8 @@ export default function PowerSummaryView({ powerKpis, comparePowerKpis, comparis
                 <div key={item.label} className={`rounded-lg px-2 py-1.5 ${soft}`}>
                   <p className={`text-[10px] font-bold uppercase ${muted}`}>{item.label}</p>
                   <p className="text-base font-black tabular-nums" style={{ color: item.color }}>
-                    {formatCompact(item.value, 1)}
-                    <span className={`ml-1 text-[9px] font-semibold ${muted}`}>kWh</span>
+                    {formatLakh(item.value)}
+                    <span className={`ml-1 text-[9px] font-semibold ${muted}`}>Lakh kWh</span>
                   </p>
                 </div>
               ))}

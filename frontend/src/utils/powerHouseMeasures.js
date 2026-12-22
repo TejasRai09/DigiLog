@@ -379,6 +379,23 @@ export function formatCompact(v, digits = 1) {
   return v.toLocaleString('en-IN', { maximumFractionDigits: digits });
 }
 
+/** Power House quantity display: 577,500 → 5.78 (Lakh). */
+export function formatLakh(v, digits = 2) {
+  if (v == null || !Number.isFinite(Number(v))) return '—';
+  return (Number(v) / 1e5).toLocaleString('en-IN', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
+
+/** Hours, days, counts, and percents: full number, no K/M/Lakh. */
+export function formatPlain(v, digits = 1) {
+  if (v == null || !Number.isFinite(Number(v))) return '—';
+  return Number(v).toLocaleString('en-IN', {
+    maximumFractionDigits: digits,
+  });
+}
+
 export function formatNum(v, digits = 0) {
   if (v == null || !Number.isFinite(v)) return '—';
   return v.toLocaleString('en-IN', {
@@ -397,4 +414,10 @@ export function formatPct(v, digits = 1) {
 export function formatInr(v) {
   if (v == null || !Number.isFinite(v)) return '—';
   return `₹${formatCompact(v, 1)}`;
+}
+
+/** Power House rupee display in Lakh, e.g. ₹125.00 Lakh. */
+export function formatInrLakh(v) {
+  if (v == null || !Number.isFinite(Number(v))) return '—';
+  return `₹${formatLakh(v)} Lakh`;
 }

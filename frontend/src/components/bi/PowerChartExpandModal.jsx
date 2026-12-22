@@ -22,7 +22,7 @@ import {
 import { downloadChartCsv, downloadContainerChartPng } from '../../utils/chartExport';
 import { trackChartDownloadCsv } from '../../utils/trackActivity';
 import { BI_DASHBOARDS } from '../../utils/activityPath';
-import { formatCompact } from '../../utils/powerHouseMeasures';
+import { formatLakh, formatPlain } from '../../utils/powerHouseMeasures';
 import { ChartTip, CHART_COLORS, axisStroke } from './powerHouseUi';
 import { ExpandPeriodBadge } from './CompareRangeBadge';
 import { formatExpandPeriodBadge } from '../../utils/biCockpitDateFilters';
@@ -40,11 +40,14 @@ function ExpandedPlot({ config, dm }) {
     yPercent = false,
     domain,
     suffix = '',
+    valueFormat = 'lakh',
   } = config;
   const stroke = dm ? '#334155' : '#cbd5e1';
   const tick = { fontSize: 11, fill: axisStroke(dm) };
   const grid = { strokeDasharray: '3 3', stroke: dm ? '#1e293b' : '#e2e8f0' };
-  const yFmt = yPercent ? (v) => `${Math.round(Number(v) * (Number(v) <= 1 ? 100 : 1))}%` : (v) => formatCompact(v, 0);
+  const plain = valueFormat === 'plain' || suffix === '%';
+  const formatValue = (v) => (plain ? formatPlain(v, 2) : formatLakh(v));
+  const yFmt = yPercent ? (v) => `${Math.round(Number(v) * (Number(v) <= 1 ? 100 : 1))}%` : formatValue;
   const margin = { top: 12, right: 20, left: 4, bottom: 8 };
 
   if (kind === 'pie') {
@@ -57,7 +60,7 @@ function ExpandedPlot({ config, dm }) {
               <Cell key={d.name || i} fill={d.color || CHART_COLORS[i % CHART_COLORS.length]} />
             ))}
           </Pie>
-          <Tooltip formatter={(v) => formatCompact(v)} />
+          <Tooltip formatter={(v) => formatLakh(v)} />
           <Legend />
         </PieChart>
       </ResponsiveContainer>
@@ -69,9 +72,9 @@ function ExpandedPlot({ config, dm }) {
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} layout="vertical" margin={{ ...margin, left: 8 }}>
           <CartesianGrid {...grid} />
-          <XAxis type="number" tick={tick} stroke={stroke} />
+          <XAxis type="number" tick={tick} stroke={stroke} tickFormatter={formatValue} />
           <YAxis type="category" dataKey={xKey} width={140} tick={tick} stroke={stroke} />
-          <Tooltip content={<ChartTip dm={dm} suffix={suffix} />} />
+          <Tooltip content={<ChartTip dm={dm} suffix={suffix} valueFormat={valueFormat} />} />
           <Legend />
           {series.map((s, i) => (
             <Bar key={s.key} dataKey={s.key} name={s.name || s.key} stackId={config.stacked ? 'a' : undefined} fill={s.color || CHART_COLORS[i % CHART_COLORS.length]} />
@@ -88,7 +91,7 @@ function ExpandedPlot({ config, dm }) {
           <CartesianGrid {...grid} vertical={false} />
           <XAxis dataKey={xKey} tick={tick} stroke={stroke} interval={0} angle={data.length > 6 ? -25 : 0} textAnchor={data.length > 6 ? 'end' : 'middle'} height={data.length > 6 ? 48 : 28} />
           <YAxis tick={tick} stroke={stroke} tickFormatter={yFmt} />
-          <Tooltip content={<ChartTip dm={dm} suffix={suffix} />} />
+          <Tooltip content={<ChartTip dm={dm} suffix={suffix} valueFormat={valueFormat} />} />
           <Legend />
           {series.map((s, i) => (
             <Bar key={s.key} dataKey={s.key} name={s.name || s.key} fill={s.color || CHART_COLORS[i % CHART_COLORS.length]} radius={[4, 4, 0, 0]} />
@@ -104,9 +107,9 @@ function ExpandedPlot({ config, dm }) {
         <ComposedChart data={data} margin={margin}>
           <CartesianGrid {...grid} vertical={false} />
           <XAxis dataKey={xKey} tick={tick} stroke={stroke} interval="preserveStartEnd" />
-          <YAxis yAxisId="l" tick={tick} stroke={stroke} tickFormatter={(v) => formatCompact(v, 0)} />
+          <YAxis yAxisId="l" tick={tick} stroke={stroke} tickFormatter={formatValue} />
           <YAxis yAxisId="r" orientation="right" tick={tick} stroke={stroke} />
-          <Tooltip content={<ChartTip dm={dm} suffix={suffix} />} />
+          <Tooltip content={<ChartTip dm={dm} suffix={suffix} valueFormat={valueFormat} />} />
           <Legend />
           {series.map((s) => (
             s.type === 'line' ? (
@@ -128,7 +131,7 @@ function ExpandedPlot({ config, dm }) {
         <CartesianGrid {...grid} vertical={false} />
         <XAxis dataKey={xKey} tick={tick} stroke={stroke} interval="preserveStartEnd" />
         <YAxis tick={tick} stroke={stroke} domain={domain} tickFormatter={kind === 'area-percent' ? (v) => `${Math.round(v * 100)}%` : yFmt} />
-        <Tooltip content={<ChartTip dm={dm} suffix={suffix} />} />
+        <Tooltip content={<ChartTip dm={dm} suffix={suffix} valueFormat={valueFormat} />} />
         <Legend />
         {series.map((s) => (
           kind === 'line' ? (
