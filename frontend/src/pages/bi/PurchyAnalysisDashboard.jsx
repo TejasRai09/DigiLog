@@ -21,7 +21,8 @@ import {
 import useTrackBiInteraction from '../../hooks/useTrackBiInteraction';
 import { BI_DASHBOARDS } from '../../utils/activityPath';
 import { loyaltySlicerLabel, normalizeSeasonYear, seasonLabel } from '../../utils/purchySeason';
-import { exportGrowerPerformanceWorkbook } from '../../utils/growerPerformanceExport';
+import PurchyExcelDownloadButton from '../../components/bi/purchy/PurchyExcelDownloadButton';
+import { exportGrowerPerformanceWorkbook, exportPurchyDishonourWorkbook } from '../../utils/growerPerformanceExport';
 
 const TABS = [
   { id: 'grower', label: 'Grower Performance' },
@@ -83,6 +84,7 @@ export default function PurchyAnalysisDashboard() {
   const [activeTab, setActiveTab] = useState('grower');
   const [visitedTabs, setVisitedTabs] = useState({ grower: true });
   const [exportingGrower, setExportingGrower] = useState(false);
+  const [exportingDishonour, setExportingDishonour] = useState(false);
 
   useEffect(() => {
     setVisitedTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
@@ -151,6 +153,7 @@ export default function PurchyAnalysisDashboard() {
   const kpiLoading = dishonour.loadingKpis;
   const dishonourDetailLoading = dishonour.loadingDetail;
   const growerExportDisabled = exportingGrower || growerDetailLoading || !(growerDetail?.total > 0);
+  const dishonourExportDisabled = exportingDishonour || dishonourDetailLoading || !(dishonourDetail?.total > 0);
 
   const handleGrowerExport = async () => {
     if (growerExportDisabled) return;
@@ -165,6 +168,22 @@ export default function PurchyAnalysisDashboard() {
       toast.error(err.response?.data?.message || err.message || 'Could not download Excel.');
     } finally {
       setExportingGrower(false);
+    }
+  };
+
+  const handleDishonourExport = async () => {
+    if (dishonourExportDisabled) return;
+    setExportingDishonour(true);
+    try {
+      await exportPurchyDishonourWorkbook({
+        columns: dishonourDetailColumns(seasonYear),
+        queryParams: debouncedParams,
+        seasonYear,
+      });
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Could not download Excel.');
+    } finally {
+      setExportingDishonour(false);
     }
   };
 
@@ -298,6 +317,14 @@ export default function PurchyAnalysisDashboard() {
               onPageSizeChange={dishonour.setPageSize}
               isDarkMode={isDarkMode}
               emptyMessage="No growers with indent failures for the selected filters."
+              headerRight={(
+                <PurchyExcelDownloadButton
+                  onClick={handleDishonourExport}
+                  disabled={dishonourExportDisabled}
+                  exporting={exportingDishonour}
+                  title="Download dishonour detail (Excel)"
+                />
+              )}
             />
             <p className={`shrink-0 text-center text-[10px] italic leading-tight ${isDarkMode ? 'text-slate-500' : 'text-slate-500'}`}>
               Note: Indent − Supply ≠ Failure — some purchys are within the 5-day window.
