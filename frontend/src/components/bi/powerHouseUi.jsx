@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
-import { formatCompact } from '../../utils/powerHouseMeasures';
+import { formatLakh, formatPlain } from '../../utils/powerHouseMeasures';
 import MillComparePct from './MillComparePct';
 import ChartCardToolbar from './ChartCardToolbar';
 import CompareRangeBadge from './CompareRangeBadge';
@@ -132,11 +132,13 @@ export function BandCard({ title, children, dm, className = '', bodyClassName = 
 }
 
 /** Cane Gate-1 KPI: circular pastel icon, label, bold value, info tip */
-export function KPICard({ label, value, compareValue, compareLabel, inverseGood = false, unit = '', color = 'blue', dm, compact = false, icon: Icon, info }) {
+export function KPICard({ label, value, compareValue, compareLabel, inverseGood = false, unit = '', color = 'blue', dm, compact = false, icon: Icon, info, valueFormat = 'lakh' }) {
   const tone = ICON_TONES[color] || ICON_TONES.blue;
   const iconBg = dm ? `${tone.color}22` : tone.bg;
   const display =
-    typeof value === 'number' ? formatCompact(value, Math.abs(value) >= 1000 ? 1 : 2) : value ?? '—';
+    typeof value === 'number'
+      ? (valueFormat === 'plain' || unit === '%' ? formatPlain(value, unit === '%' ? 1 : 1) : formatLakh(value))
+      : value ?? '—';
   
   let pctDiff = null;
   if (typeof value === 'number' && typeof compareValue === 'number' && compareValue !== 0) {
@@ -205,13 +207,19 @@ export function SectionPanel({ title, tone = 'blue', dm, children, className = '
   );
 }
 
-export function UnitNote({ text = '*All units in KWH, unless otherwise mentioned.', dm }) {
+export function UnitNote({ text = '*All units in Lakh kWh, unless otherwise mentioned.', dm }) {
   return (
     <p className={`shrink-0 text-[10px] font-semibold ${dm ? 'text-slate-500' : 'text-slate-400'}`}>{text}</p>
   );
 }
 
-export function ChartTip({ active, payload, label, dm, suffix = '' }) {
+function isPlainChartValue(name, dataKey, suffix, valueFormat) {
+  if (valueFormat === 'plain' || suffix === '%') return true;
+  const token = `${name || ''} ${dataKey || ''}`;
+  return /%|PLF|pct|Share/i.test(token);
+}
+
+export function ChartTip({ active, payload, label, dm, suffix = '', valueFormat = 'lakh' }) {
   if (!active || !payload?.length) return null;
   return (
     <div
@@ -220,15 +228,18 @@ export function ChartTip({ active, payload, label, dm, suffix = '' }) {
       }`}
     >
       <p className="mb-1 opacity-70">{label}</p>
-      {payload.map((e) => (
-        <div key={e.dataKey} className="flex justify-between gap-3">
-          <span style={{ color: e.color }}>{e.name}</span>
-          <span className="tabular-nums">
-            {typeof e.value === 'number' ? formatCompact(e.value, 2) : e.value}
-            {suffix}
-          </span>
-        </div>
-      ))}
+      {payload.map((e) => {
+        const plain = isPlainChartValue(e.name, e.dataKey, suffix, valueFormat);
+        return (
+          <div key={e.dataKey} className="flex justify-between gap-3">
+            <span style={{ color: e.color }}>{e.name}</span>
+            <span className="tabular-nums">
+              {typeof e.value === 'number' ? (plain ? formatPlain(e.value, 2) : formatLakh(e.value)) : e.value}
+              {suffix}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -245,7 +256,7 @@ export const CHART_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf
 
 export function MetricLine({ label, value, dm, emphasize = false, stacked = false }) {
   const display =
-    typeof value === 'number' ? formatCompact(value, Math.abs(value) >= 100 ? 1 : 2) : value ?? '—';
+    typeof value === 'number' ? formatLakh(value) : value ?? '—';
   const labelCls = `text-xs font-bold uppercase tracking-wide ${dm ? 'text-slate-400' : 'text-slate-500'}`;
   const valueCls = `tabular-nums font-black ${emphasize ? 'text-lg' : 'text-base'} ${dm ? 'text-slate-100' : 'text-slate-900'}`;
 

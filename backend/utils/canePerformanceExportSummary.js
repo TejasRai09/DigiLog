@@ -425,7 +425,7 @@ function buildTabSections(tabId, data) {
           time: `Holding Time ${HRS}`,
           volume: `Vehicles ${NOS}`,
           countLabel: `Total Active Centers ${NOS}`,
-          avgLabel: `Avg Turnaround Time ${HRS}`,
+          avgLabel: `Avg Vehicle Holding Time ${HRS}`,
           volumeLabel: `Total Fleet Processed ${NOS}`,
         },
       );

@@ -32,8 +32,9 @@ import {
 import {
   buildOutageStackedBySubSection,
   computeOutageKpis,
-  formatCompact,
+  formatLakh,
   formatNum,
+  formatPlain,
   groupOutageMachinery,
   isBoilerSection,
   isTurbineSection,
@@ -111,10 +112,10 @@ export function PowerGenerationView({ powerKpis, comparePowerKpis, comparisonLab
   return (
     <FitShell>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 shrink-0">
-        <KPICard compact label="Operating Days · 30MW" value={p.OpDays_30MW} compareValue={cp.OpDays_30MW} compareLabel={comparisonLabel} dm={dm} color="blue" icon={Gauge} info="Days with non-zero 30 MW generation in the selected range." />
-        <KPICard compact label="Operating Days · 3MW (New)" value={p.OpDays_3MW_New} compareValue={cp.OpDays_3MW_New} compareLabel={comparisonLabel} dm={dm} color="green" icon={Zap} info="Days with non-zero 3 MW New generation." />
-        <KPICard compact label="Operating Days · 3MW (Old)" value={p.OpDays_3MW_Old} compareValue={cp.OpDays_3MW_Old} compareLabel={comparisonLabel} dm={dm} color="amber" icon={Zap} info="Days with non-zero 3 MW Old generation." />
-        <KPICard compact label="Operating Days · 4MW" value={p.OpDays_4MW} compareValue={cp.OpDays_4MW} compareLabel={comparisonLabel} dm={dm} color="violet" icon={CalendarDays} info="Days with non-zero 4 MW generation." />
+        <KPICard compact label="Operating Days · 30MW" value={p.OpDays_30MW} compareValue={cp.OpDays_30MW} compareLabel={comparisonLabel} dm={dm} color="blue" icon={Gauge} valueFormat="plain" info="Days with non-zero 30 MW generation in the selected range." />
+        <KPICard compact label="Operating Days · 3MW (New)" value={p.OpDays_3MW_New} compareValue={cp.OpDays_3MW_New} compareLabel={comparisonLabel} dm={dm} color="green" icon={Zap} valueFormat="plain" info="Days with non-zero 3 MW New generation." />
+        <KPICard compact label="Operating Days · 3MW (Old)" value={p.OpDays_3MW_Old} compareValue={cp.OpDays_3MW_Old} compareLabel={comparisonLabel} dm={dm} color="amber" icon={Zap} valueFormat="plain" info="Days with non-zero 3 MW Old generation." />
+        <KPICard compact label="Operating Days · 4MW" value={p.OpDays_4MW} compareValue={cp.OpDays_4MW} compareLabel={comparisonLabel} dm={dm} color="violet" icon={CalendarDays} valueFormat="plain" info="Days with non-zero 4 MW generation." />
       </div>
 
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-1.5">
@@ -123,7 +124,7 @@ export function PowerGenerationView({ powerKpis, comparePowerKpis, comparisonLab
             <div key={r.title} className="min-h-0 grid grid-cols-[minmax(10.5rem,12rem)_minmax(0,1fr)] gap-1.5">
               <BandCard compareLabel={comparisonLabel} title={r.title} dm={dm} className="h-full overflow-visible" bodyClassName="flex flex-col justify-center gap-1 overflow-visible px-2.5 pb-2">
                 <MetricLine label="PLF (%)" value={r.plf != null ? formatNum(r.plf, 1) : '—'} dm={dm} emphasize />
-                <MetricLine label="Power Gen." value={r.gen} dm={dm} emphasize />
+                <MetricLine label="Power Gen. (Lakh kWh)" value={r.gen} dm={dm} emphasize />
               </BandCard>
               <BandCard compareLabel={comparisonLabel}
                 title={`${r.title.replace('Total ', '')} — Gen & PLF`}
@@ -144,7 +145,7 @@ export function PowerGenerationView({ powerKpis, comparePowerKpis, comparisonLab
                   <ComposedChart data={daily} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridStroke(dm)} vertical={false} />
                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: axisStroke(dm) }} interval="preserveStartEnd" height={18} />
-                    <YAxis yAxisId="l" tick={{ fontSize: 10, fill: axisStroke(dm) }} width={36} />
+                    <YAxis yAxisId="l" tick={{ fontSize: 10, fill: axisStroke(dm) }} width={44} tickFormatter={(v) => formatLakh(v)} />
                     <YAxis yAxisId="r" orientation="right" tick={{ fontSize: 10, fill: axisStroke(dm) }} width={32} />
                     <Tooltip content={<ChartTip dm={dm} />} />
                     <Area yAxisId="l" type="monotone" dataKey={r.genKey} name="Gen" stroke={r.color} fill={`${r.color}33`} strokeWidth={1.5} />
@@ -198,13 +199,13 @@ export function PowerGenerationView({ powerKpis, comparePowerKpis, comparisonLab
             ].map(([lab, val]) => (
               <div key={lab} className={`rounded-md px-1.5 py-1 ${dm ? 'bg-slate-800' : 'bg-slate-50'}`}>
                 <p className={`text-[8px] font-bold uppercase ${dm ? 'text-slate-400' : 'text-slate-500'}`}>{lab}</p>
-                <p className="text-sm font-black tabular-nums">{formatCompact(val)}</p>
+                <p className="text-sm font-black tabular-nums">{formatLakh(val)}</p>
               </div>
             ))}
           </BandCard>
 
           <div className="grid grid-cols-2 gap-1.5">
-            <KPICard compact label="Import Instances" value={p.Import_Instances} compareValue={cp.Import_Instances} compareLabel={comparisonLabel} dm={dm} color="amber" icon={Plug} info="Count of days with grid import." />
+            <KPICard compact label="Import Instances" value={p.Import_Instances} compareValue={cp.Import_Instances} compareLabel={comparisonLabel} dm={dm} color="amber" icon={Plug} valueFormat="plain" info="Count of days with grid import." />
             <BandCard compareLabel={comparisonLabel}
               title="Total Import"
               dm={dm}
@@ -217,7 +218,7 @@ export function PowerGenerationView({ powerKpis, comparePowerKpis, comparisonLab
                 series: [{ key: 'Imp_Grid', name: 'Import', color: '#ef4444' }],
               })}
             >
-              <p className="text-lg font-black tabular-nums text-red-600">{formatCompact(p.Total_Import)}</p>
+              <p className="text-lg font-black tabular-nums text-red-600">{formatLakh(p.Total_Import)} <span className="text-[10px] font-semibold">Lakh kWh</span></p>
               <div className="min-h-[36px] flex-1">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={daily} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
@@ -261,10 +262,10 @@ export function PowerConsumptionView({ powerKpis, comparePowerKpis, comparisonLa
   return (
     <FitShell>
       <div className="grid grid-cols-2 gap-3 shrink-0">
-        <KPICard compact label="Export to Grid" value={p.Export_Grid} compareValue={cp.Export_Grid} compareLabel={comparisonLabel} dm={dm} color="blue" icon={Zap} />
+        <KPICard compact label="Export to Grid" value={p.Export_Grid} compareValue={cp.Export_Grid} compareLabel={comparisonLabel} unit="Lakh kWh" dm={dm} color="blue" icon={Zap} />
         <KPICard compact label="Internal Cons. (%)" value={p.Int_Cons_pct} compareValue={cp.Int_Cons_pct} compareLabel={comparisonLabel} unit="%" dm={dm} color="amber" icon={Factory} />
-        <KPICard compact label="Export to Sugar" value={p.Export_Sugar} compareValue={cp.Export_Sugar} compareLabel={comparisonLabel} dm={dm} color="green" icon={Plug} />
-        <KPICard compact label="Export to Cogen" value={p.Export_Cogen} compareValue={cp.Export_Cogen} compareLabel={comparisonLabel} dm={dm} color="violet" icon={Plug} />
+        <KPICard compact label="Export to Sugar" value={p.Export_Sugar} compareValue={cp.Export_Sugar} compareLabel={comparisonLabel} unit="Lakh kWh" dm={dm} color="green" icon={Plug} />
+        <KPICard compact label="Export to Cogen" value={p.Export_Cogen} compareValue={cp.Export_Cogen} compareLabel={comparisonLabel} unit="Lakh kWh" dm={dm} color="violet" icon={Plug} />
       </div>
 
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-1.5">
@@ -287,7 +288,7 @@ export function PowerConsumptionView({ powerKpis, comparePowerKpis, comparisonLa
                     <Cell key={d.name} fill={d.color} />
                   ))}
                 </Pie>
-                <Tooltip formatter={(v) => formatCompact(v)} />
+                <Tooltip formatter={(v) => formatLakh(v)} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
               </PieChart>
             </ResponsiveContainer>
@@ -310,7 +311,7 @@ export function PowerConsumptionView({ powerKpis, comparePowerKpis, comparisonLa
                     <Cell key={d.name} fill={d.color} />
                   ))}
                 </Pie>
-                <Tooltip formatter={(v) => formatCompact(v)} />
+                <Tooltip formatter={(v) => formatLakh(v)} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
               </PieChart>
             </ResponsiveContainer>
@@ -320,7 +321,7 @@ export function PowerConsumptionView({ powerKpis, comparePowerKpis, comparisonLa
         <div className="lg:col-span-9 min-h-0 grid gap-1.5" style={{ gridTemplateRows: 'repeat(4, minmax(min-content, 1fr))' }}>
           {trendRows.map((r) => (
             <div key={r.key} className="min-h-0 grid grid-cols-[11.5rem_minmax(0,1fr)] gap-1.5">
-              <KPICard compact label={r.label} value={r.value} dm={dm} color="blue" icon={Plug} />
+              <KPICard compact label={r.label} value={r.value} unit="Lakh kWh" dm={dm} color="blue" icon={Plug} />
               <BandCard compareLabel={comparisonLabel}
                 title={`${r.label} — Day wise trend`}
                 dm={dm}
@@ -336,7 +337,7 @@ export function PowerConsumptionView({ powerKpis, comparePowerKpis, comparisonLa
                   <AreaChart data={daily} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridStroke(dm)} vertical={false} />
                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: axisStroke(dm) }} interval="preserveStartEnd" height={18} />
-                    <YAxis tick={{ fontSize: 10, fill: axisStroke(dm) }} width={36} tickFormatter={(v) => formatCompact(v, 0)} />
+                    <YAxis tick={{ fontSize: 10, fill: axisStroke(dm) }} width={44} tickFormatter={(v) => formatLakh(v)} />
                     <Tooltip content={<ChartTip dm={dm} />} />
                     <Area type="monotone" dataKey={r.key} name={r.label} stroke={r.color} fill={`${r.color}33`} strokeWidth={1.5} />
                   </AreaChart>
@@ -411,16 +412,16 @@ export function SteamSummaryView({ steamKpis, compareSteamKpis, comparisonLabel,
   return (
     <FitShell>
       <div className="grid grid-cols-2 gap-3 shrink-0">
-        <KPICard compact label="Total Steam Gen." value={s.TotalSteamgen} compareValue={cs.TotalSteamgen} compareLabel={comparisonLabel} unit="MT" dm={dm} color="blue" icon={Flame} info="Steam generated across 150 / 70 / 35 TPH boilers (MT)." />
-        <KPICard compact label="Total Bagasse Con." value={s.TotalBaggase} compareValue={cs.TotalBaggase} compareLabel={comparisonLabel} unit="MT" dm={dm} color="amber" icon={Leaf} info="Bagasse consumed across boilers (MT)." />
+        <KPICard compact label="Total Steam Gen." value={s.TotalSteamgen} compareValue={cs.TotalSteamgen} compareLabel={comparisonLabel} unit="Lakh MT" dm={dm} color="blue" icon={Flame} info="Steam generated across 150 / 70 / 35 TPH boilers (MT)." />
+        <KPICard compact label="Total Bagasse Con." value={s.TotalBaggase} compareValue={cs.TotalBaggase} compareLabel={comparisonLabel} unit="Lakh MT" dm={dm} color="amber" icon={Leaf} info="Bagasse consumed across boilers (MT)." />
       </div>
 
       <div className="flex-1 min-h-0 grid gap-1.5" style={{ gridTemplateRows: 'repeat(3, minmax(0, 1fr))' }}>
         {bands.map((b) => (
           <div key={b.tph} className="min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-1.5">
             <BandCard compareLabel={comparisonLabel} title={b.tph} dm={dm} className="lg:col-span-2 h-full" bodyClassName="flex flex-col justify-center gap-1">
-              <MetricLine label="Steam Generation" value={b.gen} dm={dm} emphasize />
-              <MetricLine label="Bagasse (MT)" value={b.bag} dm={dm} />
+              <MetricLine label="Steam Generation (Lakh MT)" value={b.gen} dm={dm} emphasize />
+              <MetricLine label="Bagasse (Lakh MT)" value={b.bag} dm={dm} />
               <MetricLine label="Steam to Bagasse" value={b.sb != null ? formatNum(b.sb, 2) : '—'} dm={dm} />
             </BandCard>
 
@@ -443,7 +444,7 @@ export function SteamSummaryView({ steamKpis, compareSteamKpis, comparisonLabel,
                 <AreaChart data={daily} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={gridStroke(dm)} vertical={false} />
                   <XAxis dataKey="label" tick={{ fontSize: 10, fill: axisStroke(dm) }} interval="preserveStartEnd" height={18} />
-                  <YAxis tick={{ fontSize: 10, fill: axisStroke(dm) }} width={36} />
+                  <YAxis tick={{ fontSize: 10, fill: axisStroke(dm) }} width={44} tickFormatter={(v) => formatLakh(v)} />
                   <Tooltip content={<ChartTip dm={dm} />} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
                   <Area type="monotone" dataKey={b.genKey} name="Steam Gen" stroke="#3b82f6" fill="#3b82f655" />
@@ -480,7 +481,7 @@ export function SteamSummaryView({ steamKpis, compareSteamKpis, comparisonLabel,
                   <AreaChart data={daily} margin={{ top: 8, right: 8, left: 0, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={gridStroke(dm)} vertical={false} />
                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: axisStroke(dm) }} interval="preserveStartEnd" height={18} />
-                    <YAxis tick={{ fontSize: 10, fill: axisStroke(dm) }} width={32} />
+                    <YAxis tick={{ fontSize: 10, fill: axisStroke(dm) }} width={44} tickFormatter={(v) => formatLakh(v)} />
                     <Tooltip content={<ChartTip dm={dm} />} />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                     {b.tgKeys.map((k) => (
@@ -493,7 +494,7 @@ export function SteamSummaryView({ steamKpis, compareSteamKpis, comparisonLabel,
           </div>
         ))}
       </div>
-      <UnitNote text="*All units in MT, unless otherwise mentioned." dm={dm} />
+      <UnitNote text="*All units in Lakh MT, unless otherwise mentioned." dm={dm} />
     </FitShell>
   );
 }
@@ -557,9 +558,9 @@ export function SteamConsumptionView({ steamKpis, compareSteamKpis, comparisonLa
   return (
     <FitShell>
       <div className="grid grid-cols-3 gap-3 shrink-0">
-        <KPICard compact label="Steam Gen · 150 TPH" value={s.SteamGen150} compareValue={cs.SteamGen150} compareLabel={comparisonLabel} dm={dm} color="blue" icon={Flame} info="Steam generation from 150 TPH boiler (MT)." />
-        <KPICard compact label="Steam Gen · 70 TPH" value={s.SteamGen70} compareValue={cs.SteamGen70} compareLabel={comparisonLabel} dm={dm} color="amber" icon={Flame} info="Steam generation from 70 TPH boiler (MT)." />
-        <KPICard compact label="Steam Gen · 35 TPH" value={s.SteamGen35} compareValue={cs.SteamGen35} compareLabel={comparisonLabel} dm={dm} color="green" icon={Droplets} info="Steam generation from 35 TPH boiler (MT)." />
+        <KPICard compact label="Steam Gen · 150 TPH" value={s.SteamGen150} compareValue={cs.SteamGen150} compareLabel={comparisonLabel} unit="Lakh MT" dm={dm} color="blue" icon={Flame} info="Steam generation from 150 TPH boiler (MT)." />
+        <KPICard compact label="Steam Gen · 70 TPH" value={s.SteamGen70} compareValue={cs.SteamGen70} compareLabel={comparisonLabel} unit="Lakh MT" dm={dm} color="amber" icon={Flame} info="Steam generation from 70 TPH boiler (MT)." />
+        <KPICard compact label="Steam Gen · 35 TPH" value={s.SteamGen35} compareValue={cs.SteamGen35} compareLabel={comparisonLabel} unit="Lakh MT" dm={dm} color="green" icon={Droplets} info="Steam generation from 35 TPH boiler (MT)." />
       </div>
 
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-1.5">
@@ -593,7 +594,7 @@ export function SteamConsumptionView({ steamKpis, compareSteamKpis, comparisonLa
                     <LineChart data={daily} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke={gridStroke(dm)} vertical={false} />
                       <XAxis dataKey="label" tick={{ fontSize: 10, fill: axisStroke(dm) }} interval="preserveStartEnd" height={18} />
-                      <YAxis tick={{ fontSize: 10, fill: axisStroke(dm) }} width={36} />
+                      <YAxis tick={{ fontSize: 10, fill: axisStroke(dm) }} width={44} tickFormatter={(v) => formatLakh(v)} />
                       <Tooltip content={<ChartTip dm={dm} />} />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
                       {row.keys.map((k) => (
@@ -617,6 +618,7 @@ export function SteamConsumptionView({ steamKpis, compareSteamKpis, comparisonLa
               title: 'Steam to Process Trend',
               kind: 'area-percent',
               data: daily,
+              suffix: '%',
               series: [
                 { key: 'SugarShare', name: 'Sugar', color: '#3b82f6' },
                 { key: 'MillShare', name: 'Mill', color: '#2563eb' },
@@ -629,7 +631,7 @@ export function SteamConsumptionView({ steamKpis, compareSteamKpis, comparisonLa
                 <CartesianGrid strokeDasharray="3 3" stroke={gridStroke(dm)} />
                 <XAxis dataKey="label" tick={{ fontSize: 10, fill: axisStroke(dm) }} interval="preserveStartEnd" height={18} />
                 <YAxis tick={{ fontSize: 10, fill: axisStroke(dm) }} width={32} tickFormatter={(v) => `${Math.round(v * 100)}%`} />
-                <Tooltip content={<ChartTip dm={dm} />} />
+                <Tooltip content={<ChartTip dm={dm} suffix="%" />} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <Area type="monotone" stackId="1" dataKey="SugarShare" name="Sugar" stroke="#3b82f6" fill="#3b82f6" />
                 <Area type="monotone" stackId="1" dataKey="MillShare" name="Mill" stroke="#3b82f6" fill="#3b82f6" />
@@ -640,12 +642,12 @@ export function SteamConsumptionView({ steamKpis, compareSteamKpis, comparisonLa
 
           <div className="grid grid-cols-3 gap-3 shrink-0">
             {rightKpis.map(([lab, val]) => (
-              <KPICard key={lab} compact label={lab} value={val} dm={dm} color="blue" icon={Droplets} />
+              <KPICard key={lab} compact label={lab} value={val} unit="Lakh MT" dm={dm} color="blue" icon={Droplets} />
             ))}
           </div>
 
           <BandCard compareLabel={comparisonLabel} title="Extraction Steam 150 TPH" dm={dm} className="shrink-0" bodyClassName="p-2">
-            <p className="text-xl font-black tabular-nums mb-1.5">{formatCompact(s.ExtractionStm30MW)}</p>
+            <p className="text-xl font-black tabular-nums mb-1.5">{formatLakh(s.ExtractionStm30MW)} <span className="text-[10px] font-semibold">Lakh MT</span></p>
             <div className="grid grid-cols-3 gap-2">
               <MetricLine label="HP Heater 2" value={s.Bleed1HPH2Stm} dm={dm} />
               <MetricLine label="HP Heater 1" value={s.Bleed2HPH1Stm} dm={dm} />
@@ -654,7 +656,7 @@ export function SteamConsumptionView({ steamKpis, compareSteamKpis, comparisonLa
           </BandCard>
         </div>
       </div>
-      <UnitNote text="*All units in MT, unless otherwise mentioned." dm={dm} />
+      <UnitNote text="*All units in Lakh MT, unless otherwise mentioned." dm={dm} />
     </FitShell>
   );
 }
@@ -701,7 +703,7 @@ export function PowerOutageView({
         }`}
         style={{ boxShadow: cardShadow(dm) }}
       >
-        <KPICard compact label="Outage Duration (Hrs)" value={filteredKpis.totalDuration} dm={dm} color="red" icon={TimerReset} info="Signed stoppage hours for the selected section/category filter." />
+        <KPICard compact label="Outage Duration (Hrs)" value={filteredKpis.totalDuration} dm={dm} color="red" icon={TimerReset} valueFormat="plain" info="Signed stoppage hours for the selected section/category filter." />
         <Filter className={`w-3.5 h-3.5 ${dm ? 'text-slate-400' : 'text-slate-500'}`} />
         <select
           value={outageSection}
@@ -726,7 +728,7 @@ export function PowerOutageView({
           ))}
         </select>
         <span className={`text-[10px] font-semibold ml-auto ${dm ? 'text-slate-500' : 'text-slate-400'}`}>
-          {filteredStoppages.length} incidents · all {formatCompact(outageKpis.totalDuration, 1)} hrs
+          {filteredStoppages.length} incidents · all {formatPlain(outageKpis.totalDuration, 1)} hrs
         </span>
       </div>
 
@@ -743,6 +745,7 @@ export function PowerOutageView({
             kind: 'line',
             data: outageDaily,
             series: [{ key: 'duration', name: 'Hours', color: '#3b82f6' }],
+            valueFormat: 'plain',
           })}
         >
           <ResponsiveContainer width="100%" height="100%" minHeight={70}>
@@ -750,7 +753,7 @@ export function PowerOutageView({
               <CartesianGrid strokeDasharray="3 3" stroke={gridStroke(dm)} />
               <XAxis dataKey="label" tick={{ fontSize: 11, fill: axisStroke(dm) }} interval="preserveStartEnd" />
               <YAxis tick={{ fontSize: 11, fill: axisStroke(dm) }} width={36} />
-              <Tooltip content={<ChartTip dm={dm} />} />
+              <Tooltip content={<ChartTip dm={dm} valueFormat="plain" />} />
               <Line type="monotone" dataKey="duration" name="Hours" stroke="#3b82f6" strokeWidth={2} dot={false} />
             </LineChart>
           </ResponsiveContainer>
@@ -766,6 +769,7 @@ export function PowerOutageView({
             data: boilerStack,
             xKey: 'name',
             series: boilerSeries.map((sec, i) => ({ key: sec, name: sec, color: CHART_COLORS[i % CHART_COLORS.length] })),
+            valueFormat: 'plain',
           })}
         >
           <ResponsiveContainer width="100%" height="100%" minHeight={70}>
@@ -773,7 +777,7 @@ export function PowerOutageView({
               <CartesianGrid strokeDasharray="3 3" stroke={gridStroke(dm)} />
               <XAxis type="number" tick={{ fontSize: 10, fill: axisStroke(dm) }} />
               <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 10, fill: axisStroke(dm) }} />
-              <Tooltip content={<ChartTip dm={dm} />} />
+              <Tooltip content={<ChartTip dm={dm} valueFormat="plain" />} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
               {boilerSeries.map((sec, i) => (
                 <Bar key={sec} dataKey={sec} stackId="a" fill={CHART_COLORS[i % CHART_COLORS.length]} />
@@ -792,6 +796,7 @@ export function PowerOutageView({
             data: outageBySection,
             xKey: 'name',
             series: [{ key: 'duration', name: 'Hours', color: '#3b82f6' }],
+            valueFormat: 'plain',
           })}
         >
           <ResponsiveContainer width="100%" height="100%" minHeight={80}>
@@ -799,7 +804,7 @@ export function PowerOutageView({
               <CartesianGrid strokeDasharray="3 3" stroke={gridStroke(dm)} />
               <XAxis dataKey="name" tick={{ fontSize: 10, fill: axisStroke(dm) }} interval={0} angle={-25} textAnchor="end" height={48} />
               <YAxis tick={{ fontSize: 11, fill: axisStroke(dm) }} width={36} />
-              <Tooltip content={<ChartTip dm={dm} />} />
+              <Tooltip content={<ChartTip dm={dm} valueFormat="plain" />} />
               <Bar dataKey="duration" name="Hours" fill="#3b82f6" radius={[3, 3, 0, 0]}>
                 <LabelList dataKey="duration" position="top" formatter={(v) => formatNum(v, 0)} style={{ fontSize: 10, fontWeight: 700 }} />
                 {(outageBySection || []).map((d, i) => (
@@ -820,6 +825,7 @@ export function PowerOutageView({
             data: turbineStack,
             xKey: 'name',
             series: turbineSeries.map((sec, i) => ({ key: sec, name: sec, color: CHART_COLORS[i % CHART_COLORS.length] })),
+            valueFormat: 'plain',
           })}
         >
           <ResponsiveContainer width="100%" height="100%" minHeight={80}>
@@ -827,7 +833,7 @@ export function PowerOutageView({
               <CartesianGrid strokeDasharray="3 3" stroke={gridStroke(dm)} />
               <XAxis type="number" tick={{ fontSize: 10, fill: axisStroke(dm) }} />
               <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 10, fill: axisStroke(dm) }} />
-              <Tooltip content={<ChartTip dm={dm} />} />
+              <Tooltip content={<ChartTip dm={dm} valueFormat="plain" />} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
               {turbineSeries.map((sec, i) => (
                 <Bar key={sec} dataKey={sec} stackId="a" fill={CHART_COLORS[i % CHART_COLORS.length]} />
@@ -905,13 +911,13 @@ export function PowerDataView({ dm, dataSub, setDataSub, powerRows, steamRows, s
             dm={dm}
             cols={[
               { key: 'Date', label: 'Date' },
-              { key: 'PowerGen30', label: 'Gen 30', fmt: (v) => formatCompact(v) },
-              { key: 'PowerGen3Old', label: 'Gen 3O', fmt: (v) => formatCompact(v) },
-              { key: 'PowerGen3New', label: 'Gen 3N', fmt: (v) => formatCompact(v) },
-              { key: 'PowerGen4MW', label: 'Gen 4', fmt: (v) => formatCompact(v) },
-              { key: 'ExportGrid30', label: 'Grid', fmt: (v) => formatCompact(v) },
-              { key: 'Imp_Grid', label: 'Import', fmt: (v) => formatCompact(v) },
-              { key: 'Crush', label: 'Crush', fmt: (v) => formatCompact(v) },
+              { key: 'PowerGen30', label: 'Gen 30', fmt: (v) => formatLakh(v) },
+              { key: 'PowerGen3Old', label: 'Gen 3O', fmt: (v) => formatLakh(v) },
+              { key: 'PowerGen3New', label: 'Gen 3N', fmt: (v) => formatLakh(v) },
+              { key: 'PowerGen4MW', label: 'Gen 4', fmt: (v) => formatLakh(v) },
+              { key: 'ExportGrid30', label: 'Grid', fmt: (v) => formatLakh(v) },
+              { key: 'Imp_Grid', label: 'Import', fmt: (v) => formatLakh(v) },
+              { key: 'Crush', label: 'Crush', fmt: (v) => formatLakh(v) },
               { key: 'remark', label: 'Remark' },
             ]}
             rows={powerRows}
@@ -922,12 +928,12 @@ export function PowerDataView({ dm, dataSub, setDataSub, powerRows, steamRows, s
             dm={dm}
             cols={[
               { key: 'Date', label: 'Date' },
-              { key: 'SteamGen150', label: 'Gen 150', fmt: (v) => formatCompact(v) },
-              { key: 'SteamGen70', label: 'Gen 70', fmt: (v) => formatCompact(v) },
-              { key: 'SteamGen35', label: 'Gen 35', fmt: (v) => formatCompact(v) },
-              { key: 'Baggase150', label: 'Bag 150', fmt: (v) => formatCompact(v) },
-              { key: 'SteamCon30MW', label: 'Stm 30', fmt: (v) => formatCompact(v) },
-              { key: 'StmCons4', label: 'Stm 4', fmt: (v) => formatCompact(v) },
+              { key: 'SteamGen150', label: 'Gen 150', fmt: (v) => formatLakh(v) },
+              { key: 'SteamGen70', label: 'Gen 70', fmt: (v) => formatLakh(v) },
+              { key: 'SteamGen35', label: 'Gen 35', fmt: (v) => formatLakh(v) },
+              { key: 'Baggase150', label: 'Bag 150', fmt: (v) => formatLakh(v) },
+              { key: 'SteamCon30MW', label: 'Stm 30', fmt: (v) => formatLakh(v) },
+              { key: 'StmCons4', label: 'Stm 4', fmt: (v) => formatLakh(v) },
             ]}
             rows={steamRows}
           />

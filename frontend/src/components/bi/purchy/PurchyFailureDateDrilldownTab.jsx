@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts';
+import toast from 'react-hot-toast';
 import PurchyFilterBar from './PurchyFilterBar';
 import PurchyTablePagination from './PurchyTablePagination';
+import PurchyExcelDownloadButton from './PurchyExcelDownloadButton';
 import usePurchyFailureDate from '../../../hooks/usePurchyFailureDate';
 import { purchyFiltersToParams } from '../../../hooks/usePurchyFilters';
 import Spinner from '../../Spinner';
@@ -12,6 +14,7 @@ import BiChartExpandModal from '../BiChartExpandModal';
 import { BI_DASHBOARDS } from '../../../utils/activityPath';
 import { formatDdMmYyyy } from '../../../utils/formatDdMmYyyy';
 import DdMmYyyyDateInput from '../../DdMmYyyyDateInput';
+import { exportFailureDateTableWorkbook } from '../../../utils/growerPerformanceExport';
 
 
 const SLICERS = [
@@ -23,7 +26,15 @@ function fmtDate(iso) {
   return formatDdMmYyyy(iso);
 }
 
-function DrilldownTable({ title, rows, totals, isDarkMode, loading, fillHeight = false }) {
+function DrilldownTable({
+  title,
+  rows,
+  totals,
+  isDarkMode,
+  loading,
+  fillHeight = false,
+  headerRight = null,
+}) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
@@ -49,8 +60,9 @@ function DrilldownTable({ title, rows, totals, isDarkMode, loading, fillHeight =
 
   return (
     <div className={`flex min-h-0 flex-col overflow-hidden rounded-xl border shadow-sm ${card} ${fillHeight ? 'min-h-[200px] flex-1' : ''}`}>
-      <div className={`shrink-0 border-b px-3 py-2 ${isDarkMode ? 'border-slate-700' : 'border-slate-200'}`}>
+      <div className={`flex shrink-0 items-center gap-2 border-b px-3 py-2 ${isDarkMode ? 'border-slate-700' : 'border-slate-200'}`}>
         <h3 className={`text-xs font-bold ${text}`}>{title}</h3>
+        {headerRight ? <div className="ml-auto flex items-center gap-2">{headerRight}</div> : null}
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {loading ? (
@@ -131,6 +143,8 @@ export default function PurchyFailureDateDrilldownTab({
   const [dateFrom, setDateFrom] = useState(seasonDateFrom);
   const [dateTo, setDateTo] = useState(seasonDateTo);
   const [expandedChart, setExpandedChart] = useState(null);
+  const [exportingSupplyCenter, setExportingSupplyCenter] = useState(false);
+  const [exportingVillage, setExportingVillage] = useState(false);
   const appliedSeasonDates = useRef(false);
 
   useEffect(() => {
@@ -180,6 +194,49 @@ export default function PurchyFailureDateDrilldownTab({
   const input = isDarkMode
     ? 'border-slate-600 bg-slate-700 text-slate-200'
     : 'border-slate-200 bg-white text-slate-800';
+
+  const tableLoading = useLiveData && loading;
+  const supplyCenterRows = data.supplyCenterRows || [];
+  const villageRows = data.villageRows || [];
+  const tableTotals = data.totals || {};
+  const exportFrom = dateFrom || data.dateFrom || '';
+  const exportTo = dateTo || data.dateTo || '';
+  const supplyCenterExportDisabled = exportingSupplyCenter || tableLoading || supplyCenterRows.length === 0;
+  const villageExportDisabled = exportingVillage || tableLoading || villageRows.length === 0;
+
+  const handleSupplyCenterExport = async () => {
+    if (supplyCenterExportDisabled) return;
+    setExportingSupplyCenter(true);
+    try {
+      await exportFailureDateTableWorkbook({
+        rows: supplyCenterRows,
+        totals: tableTotals,
+        sheetName: 'By Supplycentrename',
+        filename: `failure-by-date-supply-center-${exportFrom}-${exportTo}.xlsx`,
+      });
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Could not download Excel.');
+    } finally {
+      setExportingSupplyCenter(false);
+    }
+  };
+
+  const handleVillageExport = async () => {
+    if (villageExportDisabled) return;
+    setExportingVillage(true);
+    try {
+      await exportFailureDateTableWorkbook({
+        rows: villageRows,
+        totals: tableTotals,
+        sheetName: 'By Villagename',
+        filename: `failure-by-date-village-${exportFrom}-${exportTo}.xlsx`,
+      });
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Could not download Excel.');
+    } finally {
+      setExportingVillage(false);
+    }
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto overflow-x-hidden">
@@ -274,18 +331,34 @@ export default function PurchyFailureDateDrilldownTab({
         <DrilldownTable
           fillHeight
           title="By Supplycentrename"
-          rows={data.supplyCenterRows || []}
-          totals={data.totals || {}}
+          rows={supplyCenterRows}
+          totals={tableTotals}
           isDarkMode={isDarkMode}
-          loading={useLiveData && loading}
+          loading={tableLoading}
+          headerRight={(
+            <PurchyExcelDownloadButton
+              onClick={handleSupplyCenterExport}
+              disabled={supplyCenterExportDisabled}
+              exporting={exportingSupplyCenter}
+              title="Download supply centre table (Excel)"
+            />
+          )}
         />
         <DrilldownTable
           fillHeight
           title="By Villagename"
-          rows={data.villageRows || []}
-          totals={data.totals || {}}
+          rows={villageRows}
+          totals={tableTotals}
           isDarkMode={isDarkMode}
-          loading={useLiveData && loading}
+          loading={tableLoading}
+          headerRight={(
+            <PurchyExcelDownloadButton
+              onClick={handleVillageExport}
+              disabled={villageExportDisabled}
+              exporting={exportingVillage}
+              title="Download village table (Excel)"
+            />
+          )}
         />
       </div>
       <BiChartExpandModal

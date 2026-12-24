@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MdArrowBack, MdDarkMode, MdLightMode, MdDashboard, MdCloud, MdScience, MdShoppingCart } from 'react-icons/md';
+import { Download } from 'lucide-react';
+import toast from 'react-hot-toast';
 import BiDashboardHeader from '../../components/bi/BiDashboardHeader';
 import { BiKeyMetricBox, BiFilterBarLayout, BiCurrentSeasonChip } from '../../components/bi/BiLayoutElements';
 import usePurchyFilters from '../../hooks/usePurchyFilters';
@@ -19,6 +21,8 @@ import {
 import useTrackBiInteraction from '../../hooks/useTrackBiInteraction';
 import { BI_DASHBOARDS } from '../../utils/activityPath';
 import { loyaltySlicerLabel, normalizeSeasonYear, seasonLabel } from '../../utils/purchySeason';
+import PurchyExcelDownloadButton from '../../components/bi/purchy/PurchyExcelDownloadButton';
+import { exportGrowerPerformanceWorkbook, exportPurchyDishonourWorkbook } from '../../utils/growerPerformanceExport';
 
 const TABS = [
   { id: 'grower', label: 'Grower Performance' },
@@ -79,6 +83,8 @@ export default function PurchyAnalysisDashboard() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [activeTab, setActiveTab] = useState('grower');
   const [visitedTabs, setVisitedTabs] = useState({ grower: true });
+  const [exportingGrower, setExportingGrower] = useState(false);
+  const [exportingDishonour, setExportingDishonour] = useState(false);
 
   useEffect(() => {
     setVisitedTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
@@ -146,6 +152,40 @@ export default function PurchyAnalysisDashboard() {
   const growerDetailLoading = grower.loadingDetail;
   const kpiLoading = dishonour.loadingKpis;
   const dishonourDetailLoading = dishonour.loadingDetail;
+  const growerExportDisabled = exportingGrower || growerDetailLoading || !(growerDetail?.total > 0);
+  const dishonourExportDisabled = exportingDishonour || dishonourDetailLoading || !(dishonourDetail?.total > 0);
+
+  const handleGrowerExport = async () => {
+    if (growerExportDisabled) return;
+    setExportingGrower(true);
+    try {
+      await exportGrowerPerformanceWorkbook({
+        columns: growerDetailColumns(seasonYear),
+        queryParams: debouncedParams,
+        seasonYear,
+      });
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Could not download Excel.');
+    } finally {
+      setExportingGrower(false);
+    }
+  };
+
+  const handleDishonourExport = async () => {
+    if (dishonourExportDisabled) return;
+    setExportingDishonour(true);
+    try {
+      await exportPurchyDishonourWorkbook({
+        columns: dishonourDetailColumns(seasonYear),
+        queryParams: debouncedParams,
+        seasonYear,
+      });
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Could not download Excel.');
+    } finally {
+      setExportingDishonour(false);
+    }
+  };
 
   return (
     <div className={`flex h-[calc(100dvh-3.75rem)] min-h-0 flex-col overflow-hidden ${pageBg}`}>
@@ -228,6 +268,22 @@ export default function PurchyAnalysisDashboard() {
               onPageChange={grower.setPage}
               onPageSizeChange={grower.setPageSize}
               isDarkMode={isDarkMode}
+              headerRight={(
+                <button
+                  type="button"
+                  onClick={handleGrowerExport}
+                  disabled={growerExportDisabled}
+                  title="Download current sugar season data (Excel)"
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-black ${
+                    growerExportDisabled
+                      ? 'cursor-not-allowed bg-slate-200 text-slate-400'
+                      : 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700'
+                  }`}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {exportingGrower ? 'Exporting…' : 'Download Excel'}
+                </button>
+              )}
             />
           </div>
         )}
@@ -261,6 +317,14 @@ export default function PurchyAnalysisDashboard() {
               onPageSizeChange={dishonour.setPageSize}
               isDarkMode={isDarkMode}
               emptyMessage="No growers with indent failures for the selected filters."
+              headerRight={(
+                <PurchyExcelDownloadButton
+                  onClick={handleDishonourExport}
+                  disabled={dishonourExportDisabled}
+                  exporting={exportingDishonour}
+                  title="Download dishonour detail (Excel)"
+                />
+              )}
             />
             <p className={`shrink-0 text-center text-[10px] italic leading-tight ${isDarkMode ? 'text-slate-500' : 'text-slate-500'}`}>
               Note: Indent − Supply ≠ Failure — some purchys are within the 5-day window.
