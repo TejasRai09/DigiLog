@@ -4,6 +4,16 @@ import { seasonChipLabel } from './purchySeason';
 
 const EXPORT_PAGE_SIZE = 500;
 
+export const FAILURE_DATE_TABLE_COLUMNS = [
+  { key: 'name', label: 'Name', kind: 'text' },
+  { key: 'totalPurchy', label: 'Total Purchy', kind: 'int' },
+  { key: 'dishonourPurchy', label: 'Dishonour Purchy', kind: 'int' },
+  { key: 'dishonourPct', label: 'Dishonour %', kind: 'pct' },
+  { key: 'dishonourQty', label: 'Dishonour Qty', kind: 'num' },
+  { key: 'totalBond', label: 'Total Bond', kind: 'int' },
+  { key: 'totalSupply', label: 'Total Supply', kind: 'num' },
+];
+
 function downloadBuffer(buffer, filename) {
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -20,6 +30,12 @@ function isNumericKind(kind) {
   return kind === 'num' || kind === 'int' || kind === 'pct';
 }
 
+function numberFormat(kind) {
+  if (kind === 'int') return '#,##0';
+  if (kind === 'pct') return '0.00%';
+  return '#,##0.00';
+}
+
 function excelNumber(value, kind) {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
@@ -34,32 +50,36 @@ function cellValue(row, col) {
   return String(raw);
 }
 
+function applyNumericFormats(excelRow, columns) {
+  columns.forEach((col, idx) => {
+    if (!isNumericKind(col.kind)) return;
+    const cell = excelRow.getCell(idx + 1);
+    if (cell.value == null) return;
+    cell.numFmt = numberFormat(col.kind);
+  });
+}
+
 function addTotalRow(sheet, columns, totals) {
   const totalRow = sheet.addRow(
     columns.map((col, idx) => {
       if (idx === 0) return 'Total';
       if (!isNumericKind(col.kind)) return '';
-      return excelNumber(totals[col.key] ?? 0, col.kind);
+      return excelNumber(totals?.[col.key] ?? 0, col.kind);
     }),
   );
   totalRow.font = { bold: true };
-  columns.forEach((col, idx) => {
-    if (!isNumericKind(col.kind)) return;
-    const cell = totalRow.getCell(idx + 1);
-    if (cell.value == null) return;
-    cell.numFmt = col.kind === 'int' ? '#,##0' : '#,##0.00';
-  });
+  applyNumericFormats(totalRow, columns);
   return totalRow;
 }
 
-async function fetchAllGrowerDetailRows(queryParams) {
+async function fetchAllDetailRows(path, queryParams) {
   const rows = [];
   let page = 1;
   let total = 0;
   let totals = {};
 
   do {
-    const { data } = await api.get('/bi/purchy/grower-performance/detail', {
+    const { data } = await api.get(path, {
       params: { ...queryParams, page, pageSize: EXPORT_PAGE_SIZE },
       paramsSerializer: { indexes: false },
     });
@@ -74,14 +94,13 @@ async function fetchAllGrowerDetailRows(queryParams) {
   return { rows, totals, total };
 }
 
-export async function exportGrowerPerformanceWorkbook({ columns, queryParams, seasonYear }) {
-  const { rows, totals } = await fetchAllGrowerDetailRows(queryParams);
+async function writeDetailWorkbook({ columns, rows, totals, sheetName, filename, emptyMessage }) {
   if (!rows.length) {
-    throw new Error('No grower rows to export for the selected filters.');
+    throw new Error(emptyMessage);
   }
 
   const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('Current Sugar Season Data');
+  const sheet = workbook.addWorksheet(sheetName);
 
   const header = sheet.addRow(columns.map((col) => col.label));
   header.font = { bold: true };
@@ -89,12 +108,7 @@ export async function exportGrowerPerformanceWorkbook({ columns, queryParams, se
 
   rows.forEach((row) => {
     const excelRow = sheet.addRow(columns.map((col) => cellValue(row, col)));
-    columns.forEach((col, idx) => {
-      if (!isNumericKind(col.kind)) return;
-      const cell = excelRow.getCell(idx + 1);
-      if (cell.value == null) return;
-      cell.numFmt = col.kind === 'int' ? '#,##0' : '#,##0.00';
-    });
+    applyNumericFormats(excelRow, columns);
   });
 
   addTotalRow(sheet, columns, totals);
@@ -107,8 +121,44 @@ export async function exportGrowerPerformanceWorkbook({ columns, queryParams, se
     sheet.getColumn(idx + 1).width = Math.max(14, String(col.label).length + 2);
   });
 
-  const season = seasonChipLabel(seasonYear);
   const buffer = await workbook.xlsx.writeBuffer();
-  downloadBuffer(buffer, `grower-performance-current-season-${season}.xlsx`);
+  downloadBuffer(buffer, filename);
   return { rowCount: rows.length };
+}
+
+export async function exportGrowerPerformanceWorkbook({ columns, queryParams, seasonYear }) {
+  const { rows, totals } = await fetchAllDetailRows('/bi/purchy/grower-performance/detail', queryParams);
+  const season = seasonChipLabel(seasonYear);
+  return writeDetailWorkbook({
+    columns,
+    rows,
+    totals,
+    sheetName: 'Current Sugar Season Data',
+    filename: `grower-performance-current-season-${season}.xlsx`,
+    emptyMessage: 'No grower rows to export for the selected filters.',
+  });
+}
+
+export async function exportPurchyDishonourWorkbook({ columns, queryParams, seasonYear }) {
+  const { rows, totals } = await fetchAllDetailRows('/bi/purchy/dishonour/detail', queryParams);
+  const season = seasonChipLabel(seasonYear);
+  return writeDetailWorkbook({
+    columns,
+    rows,
+    totals,
+    sheetName: 'Dishonour Detail',
+    filename: `purchy-dishonour-detail-${season}.xlsx`,
+    emptyMessage: 'No dishonour rows to export for the selected filters.',
+  });
+}
+
+export async function exportFailureDateTableWorkbook({ rows, totals, sheetName, filename }) {
+  return writeDetailWorkbook({
+    columns: FAILURE_DATE_TABLE_COLUMNS,
+    rows: Array.isArray(rows) ? rows : [],
+    totals: totals || {},
+    sheetName,
+    filename,
+    emptyMessage: 'No rows to export for the selected dates.',
+  });
 }

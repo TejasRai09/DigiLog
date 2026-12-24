@@ -84,9 +84,9 @@ const SECTION_INFO = {
   "Vehicle vs Center Holding Time": "Each point is a center: holding time vs number of vehicles, coloured by vehicle type.",
   // Logistics KPIs — Center Vehicle Holding 2
   "Total Active Centers": "How many centers have vehicle activity in this period.",
-  "Avg Turnaround Time": "Average time from Katchha Token at Center to Gross Weighment at Center across all parchies.",
+  "Avg Vehicle Holding Time": "Average time from Katchha Token at Center to Gross Weighment at Center across all parchies.",
   "Total Fleet Processed": "Total number of vehicles / parchies processed at centers in this period.",
-  "Turnaround Duration": "For that center: average time from Katchha Token at Center to Gross Weighment at Center.",
+  "Vehicle Holding Time": "For that center: average time from Katchha Token at Center to Gross Weighment at Center.",
   // Logistics KPIs — Truck Transit
   "Total Centers": "How many centers have transit activity in this period.",
   "Avg Transit Duration": "Average time from Challan Issue at Center to Katchha Token at Yard across all trips.",
@@ -528,12 +528,12 @@ const timeBadgeTone = (val) => {
 const LOGISTICS_CFG = {
   centers: {
     entityLabel: "Hub Center",
-    timeLabel: "Turnaround Duration",
+    timeLabel: "Vehicle Holding Time",
     volumeLabel: "Volume (Vehicles)",
     volumeUnit: "vehicles",
     kpi1: "Total Active Centers",
     kpi1Suffix: "Hubs",
-    kpi2: "Avg Turnaround Time",
+    kpi2: "Avg Vehicle Holding Time",
     kpi3: "Total Fleet Processed",
     leaderboardTitle: "Fastest Operational Hubs",
     leaderboardSub: "Top performers by duration",
