@@ -38,6 +38,7 @@ export default function PurchyDetailTable({
   compact = false,
   footer,
   className = '',
+  headerRight = null,
 }) {
   const card = isDarkMode ? 'border-slate-700 bg-slate-800' : 'border-slate-200 bg-white';
   const head = isDarkMode
@@ -52,13 +53,16 @@ export default function PurchyDetailTable({
 
   return (
     <div className={`flex min-h-0 flex-col overflow-hidden rounded-2xl border shadow-sm ${card} ${fillHeight ? 'min-h-[200px] flex-1' : ''} ${className}`}>
-      <div className={`flex shrink-0 items-center border-b ${compact ? 'px-3 py-2' : 'px-4 py-3'} ${isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
+      <div className={`flex shrink-0 items-center gap-2 border-b ${compact ? 'px-3 py-2' : 'px-4 py-3'} ${isDarkMode ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
         <h3 className={`font-bold ${compact ? 'text-xs' : 'text-sm'} ${text}`}>{title}</h3>
-        {!loading && rowTotal > 0 && (
-          <span className={`ml-auto text-[10px] font-bold uppercase tabular-nums ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
-            {rowTotal.toLocaleString(IN_LOCALE)} total
-          </span>
-        )}
+        <div className="ml-auto flex items-center gap-2">
+          {!loading && rowTotal > 0 && (
+            <span className={`text-[10px] font-bold uppercase tabular-nums ${isDarkMode ? 'text-slate-500' : 'text-slate-400'}`}>
+              {rowTotal.toLocaleString(IN_LOCALE)} total
+            </span>
+          )}
+          {headerRight}
+        </div>
       </div>
       <div
         className={`relative min-h-0 flex-1 overflow-auto overscroll-contain ${!fillHeight && !maxHeight ? 'min-h-[160px]' : ''}`}
